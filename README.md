@@ -116,6 +116,49 @@ vim.keymap.set("n", "<leader>ao", "<Plug>(AgentBufferOpen)", { remap = true })
 vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- 可选：离开 Terminal Mode
 ```
 
+### 多 Agent 绑定示例
+
+内置了多个 Agent profile 时，用「动作 + agent」的两级键位最省心：`<leader>a` + 动作 + agent。
+动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x` = pi / claude / opencode / codex。
+每个组合都补全到 3 键，没有裸 2 键前缀，不会有多键 timeout 延迟。
+
+```lua
+local agents = {
+  p = { profile = "pi",       name = "pi" },
+  c = { profile = "claude",   name = "claude" },
+  o = { profile = "opencode", name = "opencode" },
+  x = { profile = "codex",    name = "codex" },
+}
+local actions = {
+  v = { desc = "vertical split", open = function(prof) vim.cmd("vertical AgentBuffer " .. prof) end },
+  s = { desc = "horizontal split", open = function(prof) vim.cmd("horizontal AgentBuffer " .. prof) end },
+  t = { desc = "new tab", open = function(prof) vim.cmd("tab AgentBuffer " .. prof) end },
+  f = { desc = "current file", open = function(prof)
+    require("agent-buffer").open_current_file({ profile = prof })
+  end },
+}
+for akey, action in pairs(actions) do
+  for gkey, agent in pairs(agents) do
+    vim.keymap.set("n", "<leader>a" .. akey .. gkey, function()
+      action.open(agent.profile)
+    end, { desc = agent.name })
+  end
+end
+
+-- 可选：装了 which-key 时注册分组名（否则动作层显示 "+4 keymap"）
+local wk_ok, wk = pcall(require, "which-key")
+if wk_ok then
+  local spec = { { "<leader>a", group = "agent" } }
+  for akey, action in pairs(actions) do
+    table.insert(spec, { "<leader>a" .. akey, group = action.desc })
+  end
+  wk.add(spec)
+end
+
+-- 发送类用 <Plug>（agent 无关，发给当前/最近运行的 Agent）
+vim.keymap.set("x", "<leader>aa", "<Plug>(AgentBufferSendVisual)", { remap = true })
+```
+
 ## Buffer 元数据与事件
 
 每个 Agent Buffer 暴露 `vim.b.agent_buffer`：
