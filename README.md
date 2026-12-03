@@ -5,8 +5,6 @@
 不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制，
 插件只提供少量面向 Agent 的默认行为、生命周期命令与扩展点。
 
-完整设计与路线图见 [dev-plan.md](./dev-plan.md)。
-
 ## 要求
 
 - Neovim **0.11+**（已在 0.12.6 验证）
