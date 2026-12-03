@@ -1,16 +1,30 @@
 local M = {}
 
+-- 内置常用 Agent profile，开箱即用（用户可覆盖/追加，见 setup 的合并逻辑）。
+-- cmd 只放裸命令，不带会话恢复 flag——默认开新会话更安全；想恢复的用户自己加
+-- （如 pi/claude/opencode 加 -c，codex 用 resume --last，见 README）。
+-- Windows：npm CLI 的 sh 包装脚本不能直接 jobstart（E903），用 .cmd 变体；
+--         macOS/Linux 用原命令名。
+local function builtin_profiles()
+  local is_win = vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1
+  local function exe(name)
+    return is_win and (name .. ".cmd") or name
+  end
+  return {
+    pi       = { cmd = { exe("pi") } },
+    claude   = { cmd = { exe("claude") } },
+    opencode = { cmd = { exe("opencode") } },
+    codex    = { cmd = { exe("codex") } },
+  }
+end
+
 M.defaults = {
   scrollback = 100000,
-  profiles = {
-    default = {
-      cmd = nil, -- user must set; example: { "pi" }
-      cwd = nil,
-      env = nil,
-      clear_env = nil,
-    },
-  },
-  default_profile = "default",
+  -- profiles 默认为内置常用 Agent（开箱即用）；setup 时与用户 profiles 深度合并
+  -- （用户同名 profile 覆盖内置，用户新增的追加），见 setup。
+  profiles = {},
+  -- 默认 profile：nil 时 setup 会挑一个内置的（claude 优先，否则第一个），无需用户手写。
+  default_profile = nil,
   -- 创建/打开 Agent Buffer 时是否自动进入 Terminal Mode（Phase 3 最终默认：false）
   auto_insert = false,
   -- 在 Agent Buffer 上把 <Esc> 映射为退出 Terminal Mode（<C-\><C-n>）。
@@ -29,12 +43,33 @@ M.defaults = {
 M.options = vim.deepcopy(M.defaults)
 
 function M.setup(opts)
-  M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts or {})
-  if not M.options.profiles[M.options.default_profile] then
-    vim.notify(
-      ("agent-buffer: default_profile '%s' not found in profiles"):format(tostring(M.options.default_profile)),
-      vim.log.levels.WARN
-    )
+  opts = opts or {}
+  -- 内置 profile 先铺底，用户 profiles 深度合并覆盖/追加（用户同名 profile 赢）
+  local profiles = vim.tbl_deep_extend("force", builtin_profiles(), opts.profiles or {})
+  -- 先用 defaults 合并非 profiles 字段，再把合并好的 profiles 塞进去
+  M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
+  M.options.profiles = profiles
+
+  -- default_profile 解析：nil 或指向不存在的 profile 时自动回退（claude 优先，否则第一个）。
+  local function resolve_default()
+    if profiles.claude then
+      return "claude"
+    end
+    for name in pairs(profiles) do
+      return name  -- 兜底：取第一个 profile 名
+    end
+    return nil
+  end
+
+  local dp = M.options.default_profile
+  if not dp or not profiles[dp] then
+    if dp then
+      vim.notify(
+        ("agent-buffer: default_profile '%s' not found, falling back"):format(tostring(dp)),
+        vim.log.levels.WARN
+      )
+    end
+    M.options.default_profile = resolve_default()
   end
 end
 

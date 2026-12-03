@@ -17,24 +17,32 @@
   dir = "~/Documents/Scripts/agent-buffer.nvim", -- 或 git URL
   config = function()
     require("agent-buffer").setup({
-      profiles = {
-        -- Windows：npm CLI 的 sh 脚本不能直接 jobstart（E903），用 .cmd 变体
-        pi = { cmd = { "pi.cmd", "-c" } }, -- macOS/Linux：{ "pi", "-c" }
-        -- -c：pi 恢复「当前目录」最近一次 session（Agent 自身参数，插件不解释）
-        codex = { cmd = { "codex" } },
-      },
-      default_profile = "pi",
-      auto_insert = true,   -- 打开即进入 Terminal Mode（光标落在 Agent 输入框）
-      close_on_exit = true, -- Agent 正常退出（如 pi 的 /q）后关闭 Buffer 与窗口
+      default_profile = "claude", -- 可选；不填自动挑（claude 优先）
+      auto_insert = true,         -- 打开即进入 Terminal Mode（光标落在 Agent 输入框）
+      close_on_exit = true,       -- Agent 正常退出（如 pi 的 /q）后关闭 Buffer 与窗口
     })
   end,
 }
 ```
 
+**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`。
+命令按 OS 自动适配（Windows 用 `.cmd` 变体避 E903，macOS/Linux 用原命令名）。
+默认 profile 不填时自动挑 `claude`（否则取第一个）。
+
+想覆盖或追加 profile、加会话恢复，传 `profiles`（与内置**深度合并**，同名覆盖、新增追加）：
+
+```lua
+require("agent-buffer").setup({
+  profiles = {
+    -- 覆盖内置 claude，加会话恢复（-c 恢复最近一次 session，Agent 自身参数，插件不解释）
+    claude = { cmd = { "claude", "-c" } },   -- macOS/Linux 同理；codex 用 { "codex", "resume", "--last" }
+    myagent = { cmd = { "my-agent-cli" } },  -- 追加自定义 Agent
+  },
+  default_profile = "claude",
+})
+```
+
 > 插件会在 `setup` 时开启 `vim.o.autoread`（文件刷新需要 `checktime` 才会真正重载，见 E1）。
->
-> **输入法（im-switch）**：若装了 `im-switch.nvim`，进入 Terminal Buffer（含 Agent 输入框）时它会切到
-> **英文**（命令/代码输入），离开时恢复——无需 Agent Buffer 侧做任何事。
 >
 > **光标**：`auto_insert = true` 时打开即进入 Terminal Mode，终端光标由终端自身管理
 > （TUI Agent 会把它放在自己的输入框）。Terminal-Normal 模式下按原生命令导航输出。
@@ -42,18 +50,13 @@
 ## 快速开始
 
 ```lua
--- 1) 安装 + 配置（见上），然后：
-require("agent-buffer").setup({
-  profiles = {
-    pi = { cmd = { "pi.cmd" } },   -- macOS/Linux：{ "pi" }
-  },
-  default_profile = "pi",
-})
+-- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex，开箱即用）
+require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
 ```vim
 " 2) 打开/跳转 Agent（`:vertical` 会在侧边分屏）
-:vertical AgentBuffer pi
+:vertical AgentBuffer claude
 
 " 3) 在普通 Buffer 里选中一行/多行，发送给 Agent
 :lua require("agent-buffer").send_line()
