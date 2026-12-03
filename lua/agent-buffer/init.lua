@@ -1,0 +1,364 @@
+local config = require("agent-buffer.config")
+local state = require("agent-buffer.state")
+local refresh = require("agent-buffer.refresh")
+
+local M = {}
+
+local cleanup_wired = false
+
+local function notify(msg, level)
+  vim.notify("agent-buffer: " .. msg, level or vim.log.levels.INFO)
+end
+
+local function set_buffer_meta(bufnr, meta)
+  vim.b[bufnr].agent_buffer = meta
+  state.set(bufnr, meta)
+end
+
+-- 进程退出后的统一处理（无论正常退出还是被强杀）。
+local function on_job_exit(bufnr, profile_name, code)
+  -- 最后一次补检：捕获 Agent 结束前/退出瞬间的写盘（进程退出即已 flush）。
+  pcall(vim.cmd.checktime)
+  refresh.disable(bufnr)
+
+  if vim.api.nvim_buf_is_valid(bufnr) then
+    local meta = vim.tbl_extend("force", state.get(bufnr) or {}, {
+      status = "exited",
+      exit_code = code,
+    })
+    set_buffer_meta(bufnr, meta)
+    vim.api.nvim_exec_autocmds("User", {
+      pattern = "AgentBufferExit",
+      data = { bufnr = bufnr, profile = profile_name, exit_code = code },
+    })
+
+    -- 正常退出（如 pi 的 /q，exit_code == 0）且开启 close_on_exit：关闭窗口 + 删除 Buffer。
+    if config.options.close_on_exit and code == 0 then
+      vim.schedule(function()
+        if not vim.api.nvim_buf_is_valid(bufnr) then
+          return
+        end
+        for _, win in ipairs(vim.api.nvim_list_wins()) do
+          if vim.api.nvim_win_get_buf(win) == bufnr and #vim.api.nvim_list_wins() > 1 then
+            pcall(vim.api.nvim_win_close, win, false)
+          end
+        end
+        pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+        state.clear(bufnr)
+        refresh.maybe_shutdown()
+      end)
+    end
+  else
+    -- Buffer 已被删除/wipe（E4：bdelete!/bwipeout! 会杀死进程并先删 Buffer）
+    state.clear(bufnr)
+  end
+  refresh.maybe_shutdown()
+end
+
+local function start_job_in_buffer(bufnr, profile_name)
+  local opts = config.options
+  local profile = opts.profiles[profile_name]
+  if not profile or not profile.cmd or #profile.cmd == 0 then
+    notify(("profile '%s' is not configured with a valid cmd"):format(tostring(profile_name)), vim.log.levels.ERROR)
+    return nil
+  end
+
+  local cwd = profile.cwd or vim.fn.getcwd()
+  local job_id = vim.fn.jobstart(profile.cmd, {
+    term = true,
+    cwd = cwd,
+    env = profile.env,
+    clear_env = profile.clear_env,
+    on_exit = function(_, code, _)
+      on_job_exit(bufnr, profile_name, code)
+    end,
+  })
+
+  if job_id <= 0 then
+    notify("failed to start job (jobstart returned " .. tostring(job_id) .. ")", vim.log.levels.ERROR)
+    return nil
+  end
+
+  local meta = {
+    profile = profile_name,
+    job_id = job_id,
+    status = "running",
+    exit_code = nil,
+    cwd = cwd,
+    started_at = vim.uv and vim.uv.now() or (os.time() * 1000),
+  }
+  set_buffer_meta(bufnr, meta)
+
+  -- 便于辨认的 Buffer 名称（保持 buftype=terminal；改名不影响终端 job / TermClose）。
+  pcall(vim.api.nvim_buf_set_name, bufnr, ("term://agent-buffer/%s/%d"):format(profile_name, job_id))
+
+  refresh.enable(bufnr, {
+    debounce_ms = config.options.refresh_debounce_ms,
+    flush_grace_ms = config.options.refresh_flush_grace_ms,
+  })
+
+  vim.api.nvim_exec_autocmds("User", {
+    pattern = "AgentBufferOpen",
+    data = { bufnr = bufnr, profile = profile_name, job_id = job_id, cwd = cwd },
+  })
+
+  return job_id
+end
+
+-- 注册一次性的 Buffer 清理自动命令（删除/wipe Agent Buffer 时清状态与监听）。
+local function ensure_cleanup_wired()
+  if cleanup_wired then
+    return
+  end
+  cleanup_wired = true
+  vim.api.nvim_create_autocmd({ "BufWipeout", "BufDelete" }, {
+    callback = function(ev)
+      local bufnr = ev.buf
+      if state.get(bufnr) then
+        refresh.disable(bufnr)
+        state.clear(bufnr)
+        refresh.maybe_shutdown()
+      end
+    end,
+  })
+end
+
+-- 删除 tabnew 留下的空 [No Name] 占位 buffer（避免 :ls / tabline 里多出无名空 buffer）。
+-- 仅当它确实是「无名、未修改、普通 buftype、且不再显示在任何窗口」时才删。
+local function delete_placeholder(bufnr)
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+  if vim.api.nvim_buf_get_name(bufnr) ~= "" then
+    return
+  end
+  if vim.bo[bufnr].modified or vim.bo[bufnr].buftype ~= "" then
+    return
+  end
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if vim.api.nvim_win_get_buf(win) == bufnr then
+      return -- 仍显示在某个窗口，不删
+    end
+  end
+  pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+end
+
+-- 按命令 modifier 创建承载窗口（:vertical/:horizontal/:tab，支持 topleft/botright/aboveleft/belowright）。
+-- smods 结构（实测）：tab=-1 表示无 :tab（>=0 才是有），vertical/horizontal 为布尔方向，
+-- split 存的是位置 modifier 字符串（"topleft"/"botright"/"aboveleft"/"belowright"），无则为 ""。
+-- 返回 tabnew 可能留下的空占位 buffer（供调用方在切换走之后清理），非 tab 分支返回 nil。
+local function open_window_for(smods)
+  smods = smods or {}
+  -- :tab modifier（tab >= 0 才算，默认哨兵是 -1，而 -1 在 Lua 里为真）
+  if smods.tab and smods.tab >= 0 then
+    vim.cmd("tabnew")
+    -- tabnew 会在新 tab 里开一个空 [No Name] buffer，记下来稍后清掉
+    return vim.api.nvim_get_current_buf()
+  end
+  local vertical = smods.vertical == true
+  local pos = smods.split
+  local has_pos = type(pos) == "string" and pos ~= ""
+  -- 分屏：给了 :vertical/:horizontal，或只给了位置 modifier（位置 modifier 默认水平分屏）
+  if vertical or smods.horizontal == true or has_pos then
+    local dir = vertical and "vertical" or "horizontal"
+    local prefix = has_pos and (pos .. " ") or ""
+    vim.cmd(prefix .. dir .. " split")
+  end
+  return nil
+end
+
+-- 在 Agent Buffer 上做 buffer-local 的 Terminal Mode <Esc> 映射（herdr 风格：一键切回 Normal）。
+-- buffer-local：只作用于 Agent Buffer，不影响其他终端或普通 Buffer。
+local function wire_term_esc(bufnr)
+  if not config.options.map_esc then
+    return
+  end
+  vim.keymap.set("t", "<Esc>", "<C-\\><C-n>", {
+    buffer = bufnr,
+    silent = true,
+    nowait = true,
+    desc = "agent-buffer: leave terminal mode to normal",
+  })
+end
+
+-- 创建并显示一个新的 Agent Buffer（复用公共流程）。
+local function create_buffer(profile_name, smods)
+  profile_name = profile_name or config.options.default_profile
+
+  local placeholder = open_window_for(smods)
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_current_buf(bufnr)
+  delete_placeholder(placeholder)
+
+  -- Terminal 相关选项必须在 jobstart 之前设置（scrollback 在终端创建时读取）。
+  vim.bo[bufnr].bufhidden = "hide"
+  vim.bo[bufnr].scrollback = config.options.scrollback
+  wire_term_esc(bufnr)
+
+  local job_id = start_job_in_buffer(bufnr, profile_name)
+  if not job_id then
+    pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+    return nil
+  end
+
+  if config.options.auto_insert then
+    -- 进入 Terminal Mode。终端光标由终端自身管理：TUI Agent 会把它放在自己的输入框。
+    vim.cmd.startinsert()
+  end
+  return bufnr
+end
+
+function M.open(profile_name, opts)
+  opts = opts or {}
+  profile_name = profile_name or config.options.default_profile
+
+  -- 复用该 profile 最近使用且仍存活的 Buffer（Phase 2 行为）。
+  local existing = state.find_latest_alive(profile_name)
+  if existing and vim.api.nvim_buf_is_valid(existing) then
+    local placeholder = open_window_for(opts.smods)
+    vim.cmd.buffer(existing)
+    delete_placeholder(placeholder)
+    return existing
+  end
+
+  return create_buffer(profile_name, opts.smods)
+end
+
+function M.new(profile_name, opts)
+  opts = opts or {}
+  profile_name = profile_name or config.options.default_profile
+  return create_buffer(profile_name, opts.smods)
+end
+
+function M.restart(opts)
+  opts = opts or {}
+  local bufnr = vim.api.nvim_get_current_buf()
+  local meta = state.get(bufnr)
+  if not meta or not meta.profile then
+    notify("current buffer is not an agent buffer", vim.log.levels.WARN)
+    return nil
+  end
+
+  -- E3：不能在已退出的 Terminal Buffer 里可靠重启；在当前窗口新建 Buffer，保留旧 Buffer。
+  local new_bufnr = create_buffer(meta.profile, opts.smods)
+  if new_bufnr then
+    notify(("restarted profile '%s' in a new buffer (old buf %d kept)"):format(meta.profile, bufnr))
+  end
+  return new_bufnr
+end
+
+function M.kill()
+  local bufnr = vim.api.nvim_get_current_buf()
+  local meta = state.get(bufnr)
+  if not meta or not meta.job_id then
+    notify("no running agent job in current buffer", vim.log.levels.WARN)
+    return false
+  end
+  if meta.status ~= "running" then
+    notify("agent job is not running", vim.log.levels.WARN)
+    return false
+  end
+  vim.fn.jobstop(meta.job_id)
+  return true
+end
+
+---向 Agent Buffer 发送文本（E5 决策：chansend + 多行时 bracketed paste）。
+---@param text string
+---@param opts? { bufnr?: integer }
+---@return boolean
+function M.send(text, opts)
+  opts = opts or {}
+  local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
+  local meta = state.get(bufnr)
+  if not meta or not meta.job_id then
+    notify("buffer is not an agent buffer", vim.log.levels.WARN)
+    return false
+  end
+  if meta.status ~= "running" then
+    notify("agent job is not running", vim.log.levels.WARN)
+    return false
+  end
+  text = tostring(text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+  if text == "" then
+    return true
+  end
+  local data
+  if text:find("\n") then
+    -- 多行：用 bracketed paste 让 Agent 视为一次粘贴，避免每行当作一次提交
+    data = "\27[200~" .. text .. "\27[201~"
+  else
+    data = text
+  end
+  vim.fn.chansend(meta.job_id, data)
+  return true
+end
+
+---目标 Agent Buffer：当前 Buffer 若是 Agent Buffer 则用它，否则取最近运行中的。
+---@return integer|nil
+local function target_agent_bufnr()
+  local cur = vim.api.nvim_get_current_buf()
+  local meta = state.get(cur)
+  if meta and meta.job_id and meta.status == "running" then
+    return cur
+  end
+  return state.find_latest_alive_any()
+end
+
+---发送当前行（在普通 Buffer 中调用，发送到目标 Agent Buffer）。
+---@return boolean
+function M.send_line()
+  local target = target_agent_bufnr()
+  if not target then
+    notify("no running agent buffer to send to", vim.log.levels.WARN)
+    return false
+  end
+  local line = vim.api.nvim_get_current_line()
+  return M.send(line, { bufnr = target })
+end
+
+---发送 Visual 选区（在普通 Buffer 中调用，发送到目标 Agent Buffer）。
+---@return boolean
+function M.send_visual()
+  local target = target_agent_bufnr()
+  if not target then
+    notify("no running agent buffer to send to", vim.log.levels.WARN)
+    return false
+  end
+  local s = vim.api.nvim_get_current_buf()
+  local start = vim.api.nvim_buf_get_mark(s, "<")
+  local finish = vim.api.nvim_buf_get_mark(s, ">")
+  local text = table.concat(vim.api.nvim_buf_get_text(s, start[1] - 1, start[2], finish[1] - 1, finish[2], {}), "\n")
+  return M.send(text, { bufnr = target })
+end
+
+---在垂直分屏中打开 Agent，并把当前文件路径作为上下文发送给 Agent（不带行号）。
+---注意：插件只发送文本，具体如何处理由 Agent 决定（pi 等可据此定位文件）。
+---@param opts? { profile?: string }
+---@return integer|nil
+function M.open_current_file(opts)
+  opts = opts or {}
+  local file = vim.api.nvim_buf_get_name(0)
+  local bufnr = M.open(opts.profile, { smods = { vertical = true } })
+  if not bufnr then
+    return nil
+  end
+  if file and file ~= "" then
+    -- 等 Agent 起来再发送上下文（只发路径，不带行号）
+    vim.defer_fn(function()
+      local meta = state.get(bufnr)
+      if vim.api.nvim_buf_is_valid(bufnr) and meta and meta.status == "running" then
+        M.send(file, { bufnr = bufnr })
+      end
+    end, 400)
+  end
+  return bufnr
+end
+
+function M.setup(opts)
+  config.setup(opts)
+  -- E1：checktime 需要目标 Buffer 的 autoread 开启才会真正重载（否则只触发 FileChangedShell）。
+  vim.o.autoread = true
+  ensure_cleanup_wired()
+end
+
+return M

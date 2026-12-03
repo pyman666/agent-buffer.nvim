@@ -1,0 +1,119 @@
+-- Phase 1 基础验收测试（headless，自断言）。
+-- 覆盖 dev-plan.md Phase 1 验收标准：
+--   1. :AgentBuffer 启动默认 profile，vim.b.agent_buffer.status == "running"
+--   2. 隐藏/关闭显示该 Buffer 的窗口后，jobwait == -1（进程仍在运行）
+--   3. 进程退出后 Buffer 仍然有效，且 exit_code 已设置
+--   4. 选定策略下，磁盘上被修改的可刷新 Buffer 能被刷新；已修改 Buffer 不被覆盖
+--   5. 无外部插件依赖（仅 require 本插件模块）
+-- Run: nvim --headless -u NONE -l tests/phase1_smoke.lua
+
+-- 把本仓库加入 rtp，使 require("agent-buffer") 可解析
+local repo_root = vim.fn.getcwd()
+vim.opt.rtp:prepend(repo_root)
+
+local failures = {}
+local passed = 0
+
+local function ok(cond, name)
+  if cond then
+    passed = passed + 1
+    print("[PASS] " .. name)
+  else
+    table.insert(failures, name)
+    print("[FAIL] " .. name)
+  end
+end
+
+local function finalize()
+  if #failures == 0 then
+    print(("Phase 1 smoke: ALL %d PASSED"):format(passed))
+    vim.cmd("qa!")
+  else
+    print(("Phase 1 smoke: %d passed, %d FAILED:"):format(passed, #failures))
+    for _, f in ipairs(failures) do
+      print("  - " .. f)
+    end
+    vim.cmd("cq 1")
+  end
+end
+
+-- 一个「写盘 + 输出 + 稍后退出」的进程，用于同时测生命周期与文件刷新
+local target = vim.fn.tempname()
+vim.fn.writefile({ "v0" }, target)
+local is_win = vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1
+local write_cmd
+if is_win then
+  write_cmd = { "cmd.exe", "/c", ("echo V_FINAL> \"%s\" & echo agent-ready"):format(target) }
+else
+  write_cmd = { "sh", "-c", ("echo V_FINAL> \"%s\"; echo agent-ready"):format(target) }
+end
+-- 短进程，快速退出（覆盖退出语义）
+local short_cmd = is_win and { "cmd.exe", "/c", "echo done" } or { "sh", "-c", "echo done" }
+-- 长进程（覆盖窗口隐藏后仍存活）
+local long_cmd = is_win and { "cmd.exe", "/c", "for /l %i in (1,1,30) do @echo tick & ping -n 2 127.0.0.1 >nul" }
+  or { "sh", "-c", "for i in $(seq 1 30); do echo tick; sleep 0.4; done" }
+
+local ab = require("agent-buffer")
+ab.setup({
+  profiles = {
+    default = { cmd = short_cmd },
+    writer = { cmd = write_cmd },
+    long = { cmd = long_cmd },
+  },
+  default_profile = "default",
+  auto_insert = false,
+})
+
+-- 1) 启动默认 profile，状态 running
+local buf = ab.open()
+ok(buf ~= nil, "open() returns a bufnr")
+ok(vim.b[buf].agent_buffer and vim.b[buf].agent_buffer.status == "running",
+  "vim.b.agent_buffer.status == 'running' after open")
+local job_id = vim.b[buf].agent_buffer.job_id
+ok(job_id and job_id > 0, "job_id is set and > 0")
+local bufname = vim.api.nvim_buf_get_name(buf)
+ok(bufname:find("term://agent-buffer/default", 1, true) ~= nil, "buffer has identifiable name (got '" .. bufname .. "')")
+
+-- 2) 隐藏显示该 Buffer 的窗口后，进程仍存活
+vim.cmd("enew") -- 切到新 buffer，agent buffer 因 bufhidden=hide 被隐藏
+vim.wait(100, function() return true end, 10)
+local alive_after_hide = vim.fn.jobwait({ job_id }, 0)[1] == -1
+ok(alive_after_hide, "job still alive after hiding its window (bufhidden=hide)")
+
+-- 3) 等待退出：Buffer 仍有效，exit_code 已设置
+vim.wait(5000, function()
+  return vim.fn.jobwait({ job_id }, 0)[1] ~= -1
+end, 50)
+ok(vim.api.nvim_buf_is_valid(buf), "buffer still valid after process exit")
+ok(vim.b[buf].agent_buffer.status == "exited", "status == 'exited' after exit")
+ok(vim.b[buf].agent_buffer.exit_code ~= nil, "exit_code is set after exit")
+
+-- 4) 文件刷新：writer profile 写盘 + 输出，可见的未修改文件 Buffer 应被刷新
+--    必须是普通文件 Buffer（buftype==""），scratch/nofile 不会被 checktime 刷新。
+vim.cmd.edit(target)
+local filebuf = vim.api.nvim_get_current_buf()
+vim.bo[filebuf].autoread = true
+vim.bo[filebuf].bufhidden = "hide"
+vim.bo[filebuf].modified = false
+-- 让 agent 在另一个窗口里跑
+vim.cmd("split")
+local agent_buf = ab.open("writer")
+ok(agent_buf ~= nil, "writer agent opened")
+-- 等 agent 写盘 + 输出 + 防抖 + flush
+vim.wait(6000, function()
+  return vim.fn.jobwait({ vim.b[agent_buf].agent_buffer.job_id }, 0)[1] ~= -1
+end, 50)
+vim.wait(1200) -- 防抖 + OS flush + follow-up 补检（真实等待，让 timer 有机会触发）
+local refreshed_line = vim.api.nvim_buf_get_lines(filebuf, 0, 1, false)[1]
+refreshed_line = (refreshed_line:gsub("%s+$", "")) -- cmd.exe echo 会带尾随空格/CR
+ok(refreshed_line == "V_FINAL", "visible file buffer refreshed to agent's write (got '" .. tostring(refreshed_line) .. "')")
+
+-- 5) 已修改的 Buffer 不被覆盖
+vim.bo[filebuf].modified = true
+vim.api.nvim_buf_set_lines(filebuf, 0, 1, false, { "LOCAL" })
+vim.cmd.checktime()
+vim.wait(200)
+local after = vim.api.nvim_buf_get_lines(filebuf, 0, 1, false)[1]
+ok(after == "LOCAL", "modified buffer not overwritten by checktime")
+
+finalize()
