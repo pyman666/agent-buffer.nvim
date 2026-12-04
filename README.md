@@ -1,126 +1,135 @@
 # agent-buffer.nvim
 
-一个轻量的 Neovim 插件：**Agent 就是运行在 Neovim Buffer 里的一个终端进程。**
+[中文说明](./README.zh-CN.md)
 
-不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制，
-插件只提供少量面向 Agent 的默认行为、生命周期命令与扩展点。
+A lightweight Neovim plugin: **an Agent is just a terminal process running inside a Neovim buffer.**
 
-## 要求
+Not tied to any specific Agent, no chat UI, no Agent manager. Buffers, windows, and tabs are left to
+Neovim's native mechanisms. The plugin only adds a handful of Agent-oriented defaults, lifecycle
+commands, and extension points.
 
-- Neovim **0.11+**（已在 0.12.6 验证）
-- 零外部依赖（仅 Neovim 内置 API）
+## Requirements
 
-## 安装（lazy.nvim）
+- Neovim **0.11+** (verified on 0.12.6)
+- Zero external dependencies (Neovim built-in API only)
+
+## Installation (lazy.nvim)
 
 ```lua
 {
-  dir = "~/Documents/Scripts/agent-buffer.nvim", -- 或 git URL
+  "pyman666/agent-buffer.nvim", -- or a local dir
   config = function()
     require("agent-buffer").setup({
-      default_profile = "claude", -- 可选；不填自动挑（claude 优先）
-      auto_insert = true,         -- 打开即进入 Terminal Mode（光标落在 Agent 输入框）
-      close_on_exit = true,       -- Agent 正常退出（如 pi 的 /q）后关闭 Buffer 与窗口
+      default_profile = "claude", -- optional; auto-picked if omitted (claude first)
+      auto_insert = true,         -- enter Terminal Mode on open (cursor lands in the Agent input)
+      close_on_exit = true,       -- close buffer + window when the Agent exits cleanly (e.g. pi's /q)
     })
   end,
 }
 ```
 
-**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`。
-命令按 OS 自动适配（Windows 用 `.cmd` 变体避 E903，macOS/Linux 用原命令名）。
-默认 profile 不填时自动挑 `claude`（否则取第一个）。
+**Popular Agent profiles are built in, out of the box** (no hand-writing): `pi`, `claude`, `opencode`, `codex`.
+Commands are adapted per OS (Windows uses the `.cmd` variant to avoid E903; macOS/Linux use the bare command name).
+If `default_profile` is omitted, `claude` is picked automatically (otherwise the first one).
 
-想覆盖或追加 profile、加会话恢复，传 `profiles`（与内置**深度合并**，同名覆盖、新增追加）：
+To override or add profiles and enable session resume, pass `profiles` (deep-merged with the built-ins:
+same name overrides, new names are added):
 
 ```lua
 require("agent-buffer").setup({
   profiles = {
-    -- 覆盖内置 claude，加会话恢复（-c 恢复最近一次 session，Agent 自身参数，插件不解释）
-    claude = { cmd = { "claude", "-c" } },   -- macOS/Linux 同理；codex 用 { "codex", "resume", "--last" }
-    myagent = { cmd = { "my-agent-cli" } },  -- 追加自定义 Agent
+    -- Override the built-in claude to resume the last session (-c is the Agent's own flag)
+    claude = { cmd = { "claude", "-c" } },  -- codex uses { "codex", "resume", "--last" }
+    myagent = { cmd = { "my-agent-cli" } }, -- add a custom Agent
   },
   default_profile = "claude",
 })
 ```
 
-> 插件会在 `setup` 时开启 `vim.o.autoread`（文件刷新需要 `checktime` 才会真正重载，见 E1）。
+> The plugin enables `vim.o.autoread` on `setup` (file refresh needs `checktime` to actually reload, see E1).
 >
-> **光标**：`auto_insert = true` 时打开即进入 Terminal Mode，终端光标由终端自身管理
-> （TUI Agent 会把它放在自己的输入框）。Terminal-Normal 模式下按原生命令导航输出。
+> **Cursor**: with `auto_insert = true` the buffer opens straight into Terminal Mode; the terminal cursor is
+> managed by the terminal itself (the TUI Agent places it in its own input box). Navigate the output with
+> native commands in Terminal-Normal mode.
 
-## 快速开始
+## Quick start
 
 ```lua
--- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex，开箱即用）
+-- 1) Install + one line of config (pi/claude/opencode/codex built in, out of the box)
 require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
 ```vim
-" 2) 打开/跳转 Agent（`:vertical` 会在侧边分屏）
+" 2) Open/jump to an Agent (:vertical splits at the side)
 :vertical AgentBuffer claude
 
-" 3) 在普通 Buffer 里选中一行/多行，发送给 Agent
+" 3) Select a line / visual selection in a normal buffer and send it to the Agent
 :lua require("agent-buffer").send_line()
 :'<,'>lua require("agent-buffer").send_visual()
 ```
 
-或者绑定按键（推荐）：
+Or bind keys (recommended):
 
 ```lua
 vim.keymap.set("n", "<leader>al", "<Plug>(AgentBufferSendLine)", { remap = true })
 vim.keymap.set("x", "<leader>av", "<Plug>(AgentBufferSendVisual)", { remap = true })
 vim.keymap.set("n", "<leader>ao", "<Plug>(AgentBufferOpen)", { remap = true })
-vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- 可选：离开 Terminal Mode
+vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- optional: leave Terminal Mode
 ```
 
-Agent 就是普通 Terminal Buffer：`<C-\><C-n>` 返回 Normal，`:hide`/`:split`/`:tab`/`:bdelete` 按原生行为用。
+An Agent is just a normal Terminal Buffer: `<C-\><C-n>` returns to Normal; `:hide`/`:split`/`:tab`/`:bdelete`
+behave natively.
 
-> **如何离开 Agent 输入框（mouse-free）**：打开 Agent 后光标落在它的输入框（Terminal Mode）。
-> 默认（`map_esc = true`）已在 **Agent Buffer 上**把 `<Esc>` 映射为 `<C-\><C-n>`——按 `<Esc>` 即回 Normal，
-> herdr 风格一键切换。该映射 **buffer-local**，只作用 Agent Buffer，不影响其他终端。
-> 代价：映射后 Agent 收不到裸 `<Esc>`（chat 类 Agent 输入框很少需要）。设 `map_esc = false` 恢复原生行为，
-> 届时用 `<C-\><C-n>` 手动退出，或把任意键映射到 `<Plug>(AgentBufferTermNormal)`。
-> 之后：`<C-w>h/j/k/l` 或 `<C-w>w` 在窗口间移动；回到 Agent 窗口按 `i`/`a` 再次进入输入框。
+> **Leaving the Agent input box (mouse-free)**: after opening an Agent the cursor sits in its input box
+> (Terminal Mode). By default (`map_esc = true`) `<Esc>` is mapped to `<C-\><C-n>` **on the Agent buffer** —
+> press `<Esc>` to return to Normal, herdr-style. The mapping is **buffer-local**, affecting only Agent
+> buffers, not other terminals. Trade-off: the Agent no longer receives a bare `<Esc>` (chat inputs rarely
+> need it). Set `map_esc = false` to restore native behavior, then use `<C-\><C-n>` to exit or map any key
+> to `<Plug>(AgentBufferTermNormal)`. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
+> press `i`/`a` in the Agent window to re-enter its input box.
 
-## 命令
+## Commands
 
-| 命令 | 行为 |
+| Command | Behavior |
 |---|---|
-| `:AgentBuffer [profile]` | 跳转到该 profile 最近使用且仍存活的 Buffer；没有则新建。支持 `:vertical`/`:tab` 等 modifier |
-| `:AgentBufferNew [profile]` | 总是新建一个 Agent Buffer |
-| `:AgentBufferRestart` | 用当前 Buffer 的 profile 启动新进程（新建 Buffer，保留旧 Buffer） |
-| `:AgentBufferKill` | 终止当前 Buffer 的进程 |
+| `:AgentBuffer [profile]` | Jump to the most recent live buffer for that profile; create one if none. Supports `:vertical`/`:tab` modifiers |
+| `:AgentBufferNew [profile]` | Always create a new Agent buffer |
+| `:AgentBufferRestart` | Start a new process with the current buffer's profile (new buffer, old one kept) |
+| `:AgentBufferKill` | Terminate the current buffer's process |
 
-`<C-\><C-n>` 离开 Terminal Mode（原生行为）。隐藏/关闭 Window **不会**停止进程（`bufhidden=hide`）。
-删除一个**运行中**的 Agent Buffer，Neovim 会报 E89 提示将终止进程，需显式 `:bdelete!` 才会真正终止。
+`<C-\><C-n>` leaves Terminal Mode (native). Hiding/closing a window **does not** stop the process
+(`bufhidden=hide`). Deleting a **running** Agent buffer makes Neovim raise E89; an explicit `:bdelete!`
+actually terminates it.
 
 ## Lua API
 
 ```lua
 local ab = require("agent-buffer")
-ab.open("pi")           -- 打开/跳转（复用存活 Buffer），可传 { smods = { vertical = true } }
-ab.new("pi")            -- 总是新建
-ab.restart()            -- 当前 Agent Buffer 重启（新建 Buffer，保留旧）
-ab.kill()               -- 终止当前 Agent Buffer 的进程
-ab.send(text, { bufnr }) -- 发送文本到 Agent Buffer（多行自动用 bracketed paste）
-ab.send_line()          -- 发送当前行到目标 Agent Buffer
-ab.send_visual()        -- 发送 Visual 选区到目标 Agent Buffer
-ab.open_current_file()  -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
+ab.open("pi")            -- open/jump (reuses a live buffer); accepts { smods = { vertical = true } }
+ab.new("pi")             -- always create new
+ab.restart()             -- restart the current Agent buffer (new buffer, old kept)
+ab.kill()                -- terminate the current Agent buffer's process
+ab.send(text, { bufnr }) -- send text to an Agent buffer (multi-line uses bracketed paste)
+ab.send_line()           -- send the current line to the target Agent buffer
+ab.send_visual()         -- send the Visual selection to the target Agent buffer
+ab.open_current_file()   -- open an Agent in a vertical split and send the current file path as context
 ```
 
-## `<Plug>` 映射（用户自行绑定按键，插件不内置 keymap）
+## `<Plug>` mappings (bind your own keys; the plugin ships no keymaps)
 
 ```lua
 vim.keymap.set("n", "<leader>al", "<Plug>(AgentBufferSendLine)", { remap = true })
 vim.keymap.set("x", "<leader>av", "<Plug>(AgentBufferSendVisual)", { remap = true })
 vim.keymap.set("n", "<leader>ao", "<Plug>(AgentBufferOpen)", { remap = true })
-vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- 可选：离开 Terminal Mode
+vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- optional: leave Terminal Mode
 ```
 
-### 多 Agent 绑定示例
+### Multi-Agent binding example
 
-内置了多个 Agent profile 时，用「动作 + agent」的两级键位最省心：`<leader>a` + 动作 + agent。
-动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x` = pi / claude / opencode / codex。
-每个组合都补全到 3 键，没有裸 2 键前缀，不会有多键 timeout 延迟。
+With several Agent profiles, a two-level "action + agent" scheme is the least effort:
+`<leader>a` + action + agent. Actions `v`/`s`/`t`/`f` = vertical split / horizontal split / new tab / current
+file; agents `p`/`c`/`o`/`x` = pi / claude / opencode / codex. Every combo completes to 3 keys with no bare
+2-key prefix, so there is no multi-key timeout delay.
 
 ```lua
 local agents = {
@@ -145,7 +154,7 @@ for akey, action in pairs(actions) do
   end
 end
 
--- 可选：装了 which-key 时注册分组名（否则动作层显示 "+4 keymap"）
+-- Optional: register group names with which-key (otherwise the action level shows "+4 keymap")
 local wk_ok, wk = pcall(require, "which-key")
 if wk_ok then
   local spec = { { "<leader>a", group = "agent" } }
@@ -155,46 +164,52 @@ if wk_ok then
   wk.add(spec)
 end
 
--- 发送类用 <Plug>（agent 无关，发给当前/最近运行的 Agent）
+-- Send-type actions use <Plug> (agent-agnostic; goes to the current/most recent running Agent)
 vim.keymap.set("x", "<leader>aa", "<Plug>(AgentBufferSendVisual)", { remap = true })
 ```
 
-## Buffer 元数据与事件
+## Buffer metadata and events
 
-每个 Agent Buffer 暴露 `vim.b.agent_buffer`：
+Every Agent buffer exposes `vim.b.agent_buffer`:
 
 ```lua
 vim.b.agent_buffer = {
   profile = "pi",
   job_id = 3,
   status = "running", -- "running" | "exited"
-  exit_code = nil,    -- 退出时设置
+  exit_code = nil,    -- set on exit
   cwd = "/path/to/project",
 }
 ```
 
-并触发 `User AgentBufferOpen` / `User AgentBufferExit` 自动命令事件（详情在 `event.data`）。
-statusline、bufferline 等插件可基于这些自行集成。
+And fires `User AgentBufferOpen` / `User AgentBufferExit` autocommand events (details in `event.data`).
+statusline, bufferline, and similar plugins can integrate based on these.
 
-## 文件变更检测
+## File change detection
 
-- Agent 修改磁盘上的文件时，使用 `autoread` + `checktime` 刷新**已加载、`buftype==""`、未被修改**的 Buffer。
-- 触发来源：Agent 终端输出（`on_lines`，防抖）与 `WinEnter`/`BufEnter`/`FocusGained`/`TermLeave`。
-- 绝不强制重载；**已修改的 Buffer 不会被覆盖**（Neovim 原生行为）。
-- 不做文件系统轮询、不使用 watcher。
+- When an Agent edits files on disk, `autoread` + `checktime` refresh **loaded, `buftype==""`, unmodified** buffers.
+- Triggers: Agent terminal output (`on_lines`, debounced) and `WinEnter`/`BufEnter`/`FocusGained`/`TermLeave`.
+- Never force-reloads; **modified buffers are not overwritten** (native Neovim behavior).
+- No filesystem polling, no watchers.
 
-**已知局限**（实验 E1/E2 结论）：写盘发生在一次 `checktime` 的竞态窗口内可能漏一次，但会随后续
-`checktime` 收敛；Agent 写盘后**不再输出**且没有其它事件时，要等下一次 `checktime` 才刷新。
+**Known limitations** (experiments E1/E2): a write landing inside a single `checktime` race window may be
+missed once but converges on a later `checktime`; if the Agent writes and then goes **silent** with no other
+event, the refresh waits for the next `checktime`.
 
-## 实验记录
+## Experiments
 
-`experiments/` 下有 E1–E5 的实验脚本与结论（E1 文件刷新、E2 触发策略、E3 Restart、E4 删除生命周期、E5 多行发送）。
+`experiments/` holds the E1–E6 scripts and findings (E1 file refresh, E2 trigger strategy, E3 restart,
+E4 delete lifecycle, E5 multi-line send, E6 resize).
 
-## 测试
+## Testing
 
 ```sh
-nvim --headless -u NONE -l tests/phase1_smoke.lua   # 核心启动/退出/文件刷新
-nvim --headless -u NONE -l tests/phase2_lifecycle.lua # 多实例/restart/kill/删除清理
-nvim --headless -u NONE -l tests/phase4_send.lua    # send API 契约
-nvim --headless -u NONE -l tests/pi_smoke.lua       # 真实 pi 启动+输出
+nvim --headless -u NONE -l tests/phase1_smoke.lua   # core start/exit/file refresh
+nvim --headless -u NONE -l tests/phase2_lifecycle.lua # multi-instance/restart/kill/delete cleanup
+nvim --headless -u NONE -l tests/phase4_send.lua    # send API contract
+nvim --headless -u NONE -l tests/pi_smoke.lua       # real pi start + output
 ```
+
+## License
+
+[MIT](./LICENSE)
