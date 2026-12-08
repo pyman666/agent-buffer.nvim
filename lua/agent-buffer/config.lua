@@ -13,9 +13,9 @@ local function builtin_profiles()
   return {
     pi       = { cmd = { exe("pi") } },
     claude   = { cmd = { exe("claude") } },
-    opencode = { cmd = { exe("opencode") } },
+    opencode = { cmd = { exe("opencode") }, input_marker = "┃" },
     codex    = { cmd = { exe("codex") } },
-    copilot  = { cmd = { exe("copilot") } },
+    copilot  = { cmd = { exe("copilot") }, input_marker = "┃" },
   }
 end
 

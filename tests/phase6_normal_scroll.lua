@@ -197,6 +197,42 @@ ok(has_mapping(agent3, "<ScrollWheelUp>"), "normal_scroll_keys=false: wheel stil
 ok(not has_mapping(agent3, "k"), "normal_scroll_keys=false: k NOT hijacked")
 ok(not has_mapping(agent3, "j"), "normal_scroll_keys=false: j NOT hijacked")
 
+-- 6) input_marker：<Esc> 在输入框行（光标左侧有标记）退到 Normal，否则把 Esc 发给 Agent。
+local function t_esc(bufnr)
+  for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "t")) do
+    if m.lhs == "<Esc>" then
+      return m
+    end
+  end
+end
+ok(t_esc(agent3) and t_esc(agent3).rhs ~= nil, "no input_marker: <Esc> stays a plain <C-\\><C-n> mapping")
+ab.setup({
+  profiles = { long = { cmd = long_cmd }, marked = { cmd = long_cmd, input_marker = "┃" } },
+  default_profile = "long",
+  auto_insert = false,
+})
+local agent4 = ab.open("marked")
+local esc = t_esc(agent4)
+ok(esc and type(esc.callback) == "function", "input_marker: <Esc> mapped to a callback")
+if esc and esc.callback then
+  local test_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false, { "  Search sessions          esc", "  ┃  hello" })
+  vim.api.nvim_set_current_buf(test_buf)
+  local sent = 0
+  local original_send_esc = ab.send_esc
+  ab.send_esc = function() sent = sent + 1; return true end
+  vim.api.nvim_win_set_cursor(0, { 1, 2 })
+  esc.callback()
+  ok(sent == 1, "cursor outside input box: <Esc> is sent to the agent")
+  vim.api.nvim_win_set_cursor(0, { 2, #"  ┃  he" })
+  esc.callback()
+  ok(sent == 1, "cursor in input box: <Esc> leaves terminal mode instead of sending")
+  vim.api.nvim_win_set_cursor(0, { 2, 1 })
+  esc.callback()
+  ok(sent == 2, "marker to the right of the cursor does not count")
+  ab.send_esc = original_send_esc
+end
+
 if #failures == 0 then
   print(("Phase 6 normal scroll: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")

@@ -88,6 +88,13 @@ behave natively.
 > need it). Set `map_esc = false` to restore native behavior, then use `<C-\><C-n>` to exit or map any key
 > to `<Plug>(AgentBufferTermNormal)`. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
 > press `i`/`a` in the Agent window to re-enter its input box.
+>
+> **Smart `<Esc>` (built in for opencode/copilot)**: when a profile sets `input_marker` (the input box's left
+> border character, e.g. `"┃"`), `<Esc>` returns to Normal only while the cursor is in the input box (the
+> marker appears left of the cursor on its line). Otherwise the Agent is showing a dialog/menu (e.g. the
+> opencode session picker, copilot `/settings`) and `<Esc>` is sent to the Agent to close it. If it guesses
+> wrong, use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually. Set `input_marker = false` to
+> disable.
 
 ## Commands
 
@@ -115,6 +122,7 @@ ab.send_line()           -- send the current line to the target Agent buffer
 ab.send_visual()         -- send the Visual selection to the target Agent buffer
 ab.open_current_file()   -- open an Agent in a vertical split and send the current file path as context
 ab.scroll("up")          -- forward a mouse-wheel event to the Agent (scroll its own history)
+ab.send_esc()            -- send a literal Esc to the Agent (close its dialog)
 ```
 
 ## `<Plug>` mappings (bind your own keys; the plugin ships no keymaps)

@@ -83,6 +83,11 @@ Agent 就是普通 Terminal Buffer：`<C-\><C-n>` 返回 Normal，`:hide`/`:spli
 > 代价：映射后 Agent 收不到裸 `<Esc>`（chat 类 Agent 输入框很少需要）。设 `map_esc = false` 恢复原生行为，
 > 届时用 `<C-\><C-n>` 手动退出，或把任意键映射到 `<Plug>(AgentBufferTermNormal)`。
 > 之后：`<C-w>h/j/k/l` 或 `<C-w>w` 在窗口间移动；回到 Agent 窗口按 `i`/`a` 再次进入输入框。
+>
+> **智能 `<Esc>`（opencode/copilot 内置）**：profile 设了 `input_marker`（输入框左边框字符，如 `"┃"`）时，
+> 只有光标在输入框（光标所在行、光标左侧有该字符）时 `<Esc>` 才回 Normal；否则 Agent 正处于弹窗/菜单
+> （如 opencode 会话选择、copilot `/settings`），`<Esc>` 原样发给 Agent 关闭它。判错时可用
+> `<Plug>(AgentBufferSendEsc)`（Terminal Mode）手动发 Esc。设 `input_marker = false` 关闭。
 
 ## 命令
 
@@ -109,6 +114,7 @@ ab.send_line()          -- 发送当前行到目标 Agent Buffer
 ab.send_visual()        -- 发送 Visual 选区到目标 Agent Buffer
 ab.open_current_file()  -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
 ab.scroll("up")         -- 把滚轮事件转发给 Agent（滚动其自身历史）
+ab.send_esc()           -- 把裸 Esc 发给 Agent（关闭其弹窗）
 ```
 
 ## `<Plug>` 映射（用户自行绑定按键，插件不内置 keymap）

@@ -183,15 +183,52 @@ end
 
 -- 在 Agent Buffer 上做 buffer-local 的 Terminal Mode <Esc> 映射（herdr 风格：一键切回 Normal）。
 -- buffer-local：只作用于 Agent Buffer，不影响其他终端或普通 Buffer。
-local function wire_term_esc(bufnr)
+-- 在 Agent Buffer 的 Terminal Mode 上把 <Esc> 映射为退出到 Normal。
+-- profile 配了 input_marker（输入框左边框字符，如 "┃"）时智能分流（E8）：
+-- 光标所在行、光标左侧出现该字符 => 光标在输入框 => 退到 Normal；
+-- 否则 Agent 正处于弹窗/菜单（不能输入），把 Esc 原样发给 Agent 关闭它。
+local function cursor_in_input_box(markers)
+  local win = vim.api.nvim_get_current_win()
+  local cur = vim.api.nvim_win_get_cursor(win)
+  local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), cur[1] - 1, cur[1], false)[1] or ""
+  local left = line:sub(1, cur[2])
+  for _, m in ipairs(markers) do
+    if left:find(m, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+local function wire_term_esc(bufnr, profile_name)
   if not config.options.map_esc then
     return
   end
-  vim.keymap.set("t", "<Esc>", "<C-\\><C-n>", {
+  local profile = config.options.profiles[profile_name] or {}
+  local markers = profile.input_marker
+  if type(markers) == "string" then
+    markers = { markers }
+  end
+  if type(markers) ~= "table" or #markers == 0 then
+    vim.keymap.set("t", "<Esc>", "<C-\\><C-n>", {
+      buffer = bufnr,
+      silent = true,
+      nowait = true,
+      desc = "agent-buffer: leave terminal mode to normal",
+    })
+    return
+  end
+  vim.keymap.set("t", "<Esc>", function()
+    if cursor_in_input_box(markers) then
+      vim.cmd.stopinsert()
+    else
+      M.send_esc(bufnr)
+    end
+  end, {
     buffer = bufnr,
     silent = true,
     nowait = true,
-    desc = "agent-buffer: leave terminal mode to normal",
+    desc = "agent-buffer: <Esc> to normal from input box, else send to agent",
   })
 end
 
@@ -290,7 +327,7 @@ local function create_buffer(profile_name, smods)
     -- Terminal 相关选项必须在 jobstart 之前设置（scrollback 在终端创建时读取）。
     vim.bo[bufnr].bufhidden = "hide"
     vim.bo[bufnr].scrollback = config.options.scrollback
-    wire_term_esc(bufnr)
+    wire_term_esc(bufnr, profile_name)
     wire_normal_scroll(bufnr)
     job_id, err = start_job_in_buffer(bufnr, profile_name)
   end
@@ -469,6 +506,18 @@ function M.scroll(dir, opts)
   local count = opts.count or 1
   local data = M.wheel_sequence(dir, col, row, count, opts.send)
   vim.fn.chansend(meta.job_id, data)
+  return true
+end
+
+---把一个裸 Esc 发给 Agent（关闭其弹窗/菜单；不退出 Terminal Mode）。
+---@param bufnr? integer 缺省为当前 Buffer
+---@return boolean
+function M.send_esc(bufnr)
+  local meta = state.get(bufnr or vim.api.nvim_get_current_buf())
+  if not meta or not meta.job_id or meta.status ~= "running" then
+    return false
+  end
+  vim.fn.chansend(meta.job_id, "\27")
   return true
 end
 

@@ -44,3 +44,6 @@ vim.api.nvim_set_keymap("n", "<Plug>(AgentBufferOpen)",
 -- 插件不默认占用按键；想要更顺手的键（如 <Esc>）可自行映射到此 <Plug>。
 vim.api.nvim_set_keymap("t", "<Plug>(AgentBufferTermNormal)",
   "<C-\\><C-n>", { silent = true, desc = "Leave terminal mode to normal mode" })
+-- 把裸 Esc 发给 Agent（智能 <Esc> 误判、弹窗没关掉时手动兜底）。
+vim.api.nvim_set_keymap("t", "<Plug>(AgentBufferSendEsc)",
+  "<Cmd>lua require('agent-buffer').send_esc()<CR>", { silent = true, desc = "Send a literal Esc to the agent" })
