@@ -11,7 +11,12 @@ local function builtin_profiles()
     return is_win and (name .. ".cmd") or name
   end
   return {
-    pi       = { cmd = { exe("pi") } },
+    -- pi：多数弹窗底部有 "escape/ctrl+c to cancel"；/resume 没有，靠上下空行夹着的 "> 搜索" 行识别。
+    pi       = {
+      cmd = { exe("pi") },
+      dialog_hint = "escape/ctrl+c to cancel",
+      dialog_pattern = "\n[ \t]*\n>[^\n]*\n[ \t]*\n",
+    },
     claude   = { cmd = { exe("claude") }, dialog_hint = { "Esc to close", "Esc to clear" } },
     opencode = { cmd = { exe("opencode") }, input_marker = "┃" },
     codex    = { cmd = { exe("codex") } },

@@ -189,6 +189,8 @@ end
 --     适用于把真实光标放在输入框里的 Agent（opencode/copilot）。
 --   dialog_hint（纯文本，如 "Esc to close"）：屏幕底部几行出现该提示 => 弹窗。
 --     适用于隐藏真实光标、光标位置不可信的 Agent（claude）。
+--   dialog_pattern（Lua pattern）：可见区域文本（行间以 "\n" 连接、首尾补 "\n"）匹配 => 弹窗。
+--     适用于弹窗既无 Esc 提示、光标也不可信的 Agent（pi：搜索行是上下空行夹着的 "> ..."）。
 local function as_list(v)
   if type(v) == "string" then
     return { v }
@@ -212,26 +214,40 @@ local function cursor_in_input_box(markers)
   return false
 end
 
--- 只看窗口可见区域最后 3 行非空行：弹窗的按键提示在底部，避免匹配到历史对话里的同样文字。
--- 窄窗口下提示可能被折行，故拼接后压缩空白再匹配。
-local function bottom_has_hint(hints)
+local function visible_lines()
   local win = vim.api.nvim_get_current_win()
-  local buf = vim.api.nvim_win_get_buf(win)
   local top = vim.fn.line("w0", win)
   local bottom = vim.fn.line("w$", win)
-  local lines = vim.api.nvim_buf_get_lines(buf, top - 1, bottom, false)
+  return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), top - 1, bottom, false)
+end
+
+local function screen_matches(patterns)
+  local text = "\n" .. table.concat(visible_lines(), "\n") .. "\n"
+  for _, p in ipairs(patterns) do
+    if text:find(p) then
+      return true
+    end
+  end
+  return false
+end
+
+-- 只看窗口可见区域最后 5 行非空行（pi 弹窗下还压着 3 行 footer）：弹窗的按键提示在底部，
+-- 避免匹配到历史对话里的同样文字。
+-- 窄窗口下提示可能被折行，故拼接后压缩空白再匹配。
+local function bottom_has_hint(hints)
+  local lines = visible_lines()
   local tail = {}
   for i = #lines, 1, -1 do
     if lines[i]:find("%S") then
       table.insert(tail, 1, lines[i])
-      if #tail >= 3 then
+      if #tail >= 5 then
         break
       end
     end
   end
-  local text = table.concat(tail, " "):gsub("%s+", " ")
+  local text = table.concat(tail, " "):gsub("%s+", " "):lower()
   for _, h in ipairs(hints) do
-    if text:find(h, 1, true) then
+    if text:find(h:lower(), 1, true) then
       return true
     end
   end
@@ -245,7 +261,8 @@ local function wire_term_esc(bufnr, profile_name)
   local profile = config.options.profiles[profile_name] or {}
   local markers = as_list(profile.input_marker)
   local hints = as_list(profile.dialog_hint)
-  if not markers and not hints then
+  local patterns = as_list(profile.dialog_pattern)
+  if not markers and not hints and not patterns then
     vim.keymap.set("t", "<Esc>", "<C-\\><C-n>", {
       buffer = bufnr,
       silent = true,
@@ -255,7 +272,9 @@ local function wire_term_esc(bufnr, profile_name)
     return
   end
   vim.keymap.set("t", "<Esc>", function()
-    local in_dialog = (hints and bottom_has_hint(hints)) or (markers and not cursor_in_input_box(markers))
+    local in_dialog = (hints and bottom_has_hint(hints))
+      or (patterns and screen_matches(patterns))
+      or (markers and not cursor_in_input_box(markers))
     if in_dialog then
       M.send_esc(bufnr)
     else

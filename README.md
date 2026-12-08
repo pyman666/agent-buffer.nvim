@@ -89,14 +89,15 @@ behave natively.
 > to `<Plug>(AgentBufferTermNormal)`. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
 > press `i`/`a` in the Agent window to re-enter its input box.
 >
-> **Smart `<Esc>` (built in for opencode/copilot/claude)**: when the Agent is showing a dialog/menu (no input
-> possible — e.g. the opencode session picker, copilot `/settings`, claude `/resume`), `<Esc>` is sent to the
-> Agent to close it; otherwise it returns to Normal as usual. Two per-profile signals:
+> **Smart `<Esc>` (built in for opencode/copilot/claude/pi)**: when the Agent is showing a dialog/menu (no input
+> possible — e.g. the opencode session picker, copilot `/settings`, claude/pi `/resume`), `<Esc>` is sent to the
+> Agent to close it; otherwise it returns to Normal as usual. Per-profile signals:
 > `input_marker` (input box left border, e.g. `"┃"`) — dialog when it is absent left of the cursor on its line;
-> suits Agents that keep the real cursor in the input box. `dialog_hint` (e.g. `"Esc to close"`) — dialog when
-> the hint appears in the bottom few lines; suits Agents that hide the real cursor (claude). If it guesses
-> wrong, use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually. Set either to `false` to
-> disable.
+> suits Agents that keep the real cursor in the input box. `dialog_hint` (e.g. `"Esc to close"`, case-insensitive)
+> — dialog when the hint appears in the bottom 5 non-empty lines; suits Agents that hide the real cursor (claude).
+> `dialog_pattern` (Lua pattern) — dialog when the visible text (lines joined by `"\n"`) matches it (pi's
+> `/resume`). If it guesses wrong, use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually. Set any
+> of them to `false` to disable.
 
 ## Commands
 

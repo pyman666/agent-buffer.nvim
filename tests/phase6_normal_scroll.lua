@@ -256,6 +256,35 @@ if esc5 and esc5.callback then
   ab.send_esc = original_send_esc
 end
 
+-- 8) dialog_pattern + 大小写无关的 dialog_hint（pi：/resume 无提示，/settings 提示在 3 行 footer 之上）
+ab.setup({
+  profiles = { pi_like = { cmd = long_cmd, dialog_hint = "escape/ctrl+c to cancel",
+    dialog_pattern = "\n[ \t]*\n>[^\n]*\n[ \t]*\n" } },
+  default_profile = "pi_like",
+  auto_insert = false,
+})
+local esc6 = t_esc(ab.open("pi_like"))
+if esc6 and esc6.callback then
+  local test_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_current_buf(test_buf)
+  local sent = 0
+  local original_send_esc = ab.send_esc
+  ab.send_esc = function() sent = sent + 1; return true end
+  local footer = { "────", "~/proj (main)", "0.0%/262k" }
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false,
+    vim.list_extend({ "Resume Session", "", "> count", "", "› 你好" }, footer))
+  esc6.callback()
+  ok(sent == 1, "dialog_pattern: blank-surrounded '>' search line sends <Esc> to the agent")
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false,
+    vim.list_extend({ "────", ">", "→ Auto-compact", "Escape/Ctrl+C to cancel" }, footer))
+  esc6.callback()
+  ok(sent == 2, "dialog_hint is case-insensitive and sees past a 3-line footer")
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false, vim.list_extend({ "────", "> quoted line" }, footer))
+  esc6.callback()
+  ok(sent == 2, "'>' typed in the main editor (no blank above) still leaves terminal mode")
+  ab.send_esc = original_send_esc
+end
+
 if #failures == 0 then
   print(("Phase 6 normal scroll: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")

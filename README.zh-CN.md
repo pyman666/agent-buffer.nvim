@@ -84,10 +84,11 @@ Agent 就是普通 Terminal Buffer：`<C-\><C-n>` 返回 Normal，`:hide`/`:spli
 > 届时用 `<C-\><C-n>` 手动退出，或把任意键映射到 `<Plug>(AgentBufferTermNormal)`。
 > 之后：`<C-w>h/j/k/l` 或 `<C-w>w` 在窗口间移动；回到 Agent 窗口按 `i`/`a` 再次进入输入框。
 >
-> **智能 `<Esc>`（opencode/copilot/claude 内置）**：判定 Agent 正处于弹窗/菜单（不能输入）时，`<Esc>` 原样发给
-> Agent 关闭它（如 opencode 会话选择、copilot `/settings`、claude `/resume`）；否则照旧回 Normal。两种判据：
+> **智能 `<Esc>`（opencode/copilot/claude/pi 内置）**：判定 Agent 正处于弹窗/菜单（不能输入）时，`<Esc>` 原样发给
+> Agent 关闭它（如 opencode 会话选择、copilot `/settings`、claude/pi `/resume`）；否则照旧回 Normal。判据：
 > `input_marker`（输入框左边框字符，如 `"┃"`）——光标行、光标左侧没有它即弹窗，适合真实光标在输入框里的 Agent；
-> `dialog_hint`（如 `"Esc to close"`）——屏幕底部几行出现该提示即弹窗，适合隐藏真实光标的 Agent（claude）。
+> `dialog_hint`（如 `"Esc to close"`，不分大小写）——屏幕底部 5 行非空行出现该提示即弹窗，适合隐藏真实光标的 Agent（claude）；
+> `dialog_pattern`（Lua pattern）——可见文本（行间以 `"\n"` 连接）匹配即弹窗（pi 的 `/resume`）。
 > 判错时可用 `<Plug>(AgentBufferSendEsc)`（Terminal Mode）手动发 Esc。设为 `false` 关闭。
 
 ## 命令
