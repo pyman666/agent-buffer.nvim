@@ -181,6 +181,36 @@ local function wire_term_esc(bufnr)
   })
 end
 
+-- 在 Agent Buffer 上做 buffer-local 的 Normal Mode 滚轮映射（E7：转发滚轮给 Agent）。
+-- 背景：map_esc 退出到 Normal 后，滚轮由 Neovim 处理、不再交给 Agent，于是「滚轮失效」。
+-- 这里把 Normal 模式的 <ScrollWheelUp>/<ScrollWheelDown> 转成 SGR 鼠标滚轮序列，
+-- 用 chansend 发给 Agent，让 Agent 滚自己的历史视图。仅作用于 Agent Buffer。
+local function wire_normal_scroll(bufnr)
+  if not config.options.normal_scroll then
+    return
+  end
+  local function scroll(dir)
+    -- 用鼠标当前位置作为滚轮事件的坐标（SGR 需要 1-based 列/行）。
+    local pos = vim.fn.getmousepos()
+    local col, row = 1, 1
+    if type(pos) == "table" then
+      col = math.max(1, tonumber(pos.column) or 1)
+      row = math.max(1, tonumber(pos.row) or 1)
+    end
+    M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = vim.v.count1 })
+  end
+  vim.keymap.set("n", "<ScrollWheelUp>", function() scroll("up") end, {
+    buffer = bufnr,
+    silent = true,
+    desc = "agent-buffer: scroll agent history up (forward wheel)",
+  })
+  vim.keymap.set("n", "<ScrollWheelDown>", function() scroll("down") end, {
+    buffer = bufnr,
+    silent = true,
+    desc = "agent-buffer: scroll agent history down (forward wheel)",
+  })
+end
+
 -- 创建并显示一个新的 Agent Buffer（复用公共流程）。
 local function create_buffer(profile_name, smods)
   profile_name = profile_name or config.options.default_profile
@@ -194,6 +224,7 @@ local function create_buffer(profile_name, smods)
   vim.bo[bufnr].bufhidden = "hide"
   vim.bo[bufnr].scrollback = config.options.scrollback
   wire_term_esc(bufnr)
+  wire_normal_scroll(bufnr)
 
   local job_id = start_job_in_buffer(bufnr, profile_name)
   if not job_id then
@@ -289,6 +320,51 @@ function M.send(text, opts)
   else
     data = text
   end
+  vim.fn.chansend(meta.job_id, data)
+  return true
+end
+
+---构造 SGR 鼠标滚轮转义序列（E7：Normal 模式下转发滚轮给 Agent）。
+---SGR 鼠标格式：`CSI < b ; x ; y M`，滚轮上 b=64，滚轮下 b=65，x/y 为 1-based 列/行。
+---Agent（开了鼠标跟踪 ?1000h/?1006h）收到后会滚动自己的历史视图。
+---@param dir "up"|"down"
+---@param col integer 1-based 列
+---@param row integer 1-based 行
+---@param count integer 重复次数（滚轮格数）
+---@return string
+function M.wheel_sequence(dir, col, row, count)
+  local button = (dir == "up") and 64 or 65
+  col = math.max(1, math.floor(tonumber(col) or 1))
+  row = math.max(1, math.floor(tonumber(row) or 1))
+  count = math.max(1, math.floor(tonumber(count) or 1))
+  local one = string.format("\27[<%d;%d;%dM", button, col, row)
+  return one:rep(count)
+end
+
+---把滚轮事件转发给 Agent（Normal 模式下让 Agent 滚自己的历史，E7）。
+---@param dir "up"|"down"
+---@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer }
+---@return boolean
+function M.scroll(dir, opts)
+  opts = opts or {}
+  local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
+  local meta = state.get(bufnr)
+  if not meta or not meta.job_id then
+    notify("buffer is not an agent buffer", vim.log.levels.WARN)
+    return false
+  end
+  if meta.status ~= "running" then
+    notify("agent job is not running", vim.log.levels.WARN)
+    return false
+  end
+  if dir ~= "up" and dir ~= "down" then
+    notify(("invalid scroll dir '%s'"):format(tostring(dir)), vim.log.levels.ERROR)
+    return false
+  end
+  local col = opts.col or 1
+  local row = opts.row or 1
+  local count = opts.count or 1
+  local data = M.wheel_sequence(dir, col, row, count)
   vim.fn.chansend(meta.job_id, data)
   return true
 end

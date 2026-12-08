@@ -22,6 +22,7 @@
       default_profile = "claude", -- 可选；不填自动挑（claude 优先）
       auto_insert = true,         -- 打开即进入 Terminal Mode（光标落在 Agent 输入框）
       close_on_exit = true,       -- Agent 正常退出（如 pi 的 /q）后关闭 Buffer 与窗口
+      normal_scroll = true,       -- Normal 模式下把滚轮转发给 Agent（滚动其历史）
     })
   end,
 }
@@ -107,6 +108,7 @@ ab.send(text, { bufnr }) -- 发送文本到 Agent Buffer（多行自动用 brack
 ab.send_line()          -- 发送当前行到目标 Agent Buffer
 ab.send_visual()        -- 发送 Visual 选区到目标 Agent Buffer
 ab.open_current_file()  -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
+ab.scroll("up")         -- 把滚轮事件转发给 Agent（滚动其自身历史）
 ```
 
 ## `<Plug>` 映射（用户自行绑定按键，插件不内置 keymap）
@@ -205,9 +207,13 @@ statusline、bufferline 等插件可基于这些自行集成。
   （默认）把 `<Esc>` 映射为退出到 **Normal Mode**——Normal 模式下滚轮由 Neovim 处理，不再作为终端鼠标
   输入交给 Agent。**已实测确认**：留在 Terminal Mode 用滚轮能翻到 Agent 更早的历史，所以「滚轮失效」
   是退到 Normal 模式所致。
-- **缓解（已验证）**——留在 Terminal Mode（别按 `<Esc>`，保持 `i`），用滚轮滚动 Agent 自己的历史。
+- **修复——`normal_scroll = true`（默认）**：Normal 模式下插件把 `<ScrollWheelUp>` /
+  `<ScrollWheelDown>` 转发给 Agent（用 `chansend` 发 SGR 鼠标滚轮序列），滚轮就能滚动 Agent 自己的
+  历史，无需切回 Terminal Mode。设为 `false` 可关闭。
+- **也有效**：留在 Terminal Mode（别按 `<Esc>`，保持 `i`）用滚轮——那里 Neovim 原生就会把鼠标事件
+  透传给 Agent。
 - **codex 用户**：给 profile 加 `--no-alt-screen`（如 `{ "codex", "--no-alt-screen" }`），codex 会以
-  inline 模式运行并保留终端 scrollback。
+  inline 模式运行并保留终端 scrollback，Normal 模式的 `gg`/`k` 也能翻到更早输出。
 
 这**不是插件的 bug**，`scrollback` 选项也管不到（它管的是终端 buffer 自己的 scrollback）。详见
 `experiments/e7_scrollback_alt_screen.md`。

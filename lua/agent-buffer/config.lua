@@ -34,6 +34,11 @@ M.defaults = {
   map_esc = true,
   -- Agent 正常退出（exit_code == 0，如 pi 的 /q）时自动关闭其 Buffer 与窗口
   close_on_exit = false,
+  -- Normal 模式下把滚轮转发给 Agent（用 chansend 发 SGR 鼠标滚轮序列），让 Agent 滚自己的历史。
+  -- 背景（E7）：map_esc 退出到 Normal 后，滚轮由 Neovim 处理、不再交给 Agent，于是「滚轮失效」。
+  -- 开启后，在 Agent Buffer 的 Normal 模式滚轮会驱动 Agent 自己滚动，无需切回 Terminal Mode。
+  -- 仅作用于 Agent Buffer（buffer-local），不影响普通 Buffer 的滚轮。
+  normal_scroll = true,
   -- 文件刷新：on_lines 防抖毫秒（E1/E2，策略 c）
   refresh_debounce_ms = 200,
   -- 文件刷新：写盘后补检的宽限毫秒（E1：一次 checktime 可能赶在 OS flush 前漏检）

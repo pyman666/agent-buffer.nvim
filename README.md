@@ -23,6 +23,7 @@ commands, and extension points.
       default_profile = "claude", -- optional; auto-picked if omitted (claude first)
       auto_insert = true,         -- enter Terminal Mode on open (cursor lands in the Agent input)
       close_on_exit = true,       -- close buffer + window when the Agent exits cleanly (e.g. pi's /q)
+      normal_scroll = true,       -- forward mouse-wheel to the Agent in Normal Mode (scroll its history)
     })
   end,
 }
@@ -113,6 +114,7 @@ ab.send(text, { bufnr }) -- send text to an Agent buffer (multi-line uses bracke
 ab.send_line()           -- send the current line to the target Agent buffer
 ab.send_visual()         -- send the Visual selection to the target Agent buffer
 ab.open_current_file()   -- open an Agent in a vertical split and send the current file path as context
+ab.scroll("up")          -- forward a mouse-wheel event to the Agent (scroll its own history)
 ```
 
 ## `<Plug>` mappings (bind your own keys; the plugin ships no keymaps)
@@ -216,10 +218,13 @@ Two separate things are going on, and they may have different causes:
   wheel is handled by Neovim, no longer passed to the Agent as terminal mouse input. **Confirmed by
   testing:** staying in Terminal Mode and using the wheel does scroll the Agent's earlier history, so the
   wheel "stopping" is caused by dropping to Normal Mode.
-- **Mitigation (verified)** — stay in Terminal Mode (don't press `<Esc>`; keep `i`) and use the wheel to
-  scroll the Agent's own history.
+- **Fix — `normal_scroll = true` (default)**: in Normal Mode the plugin forwards `<ScrollWheelUp>` /
+  `<ScrollWheelDown>` to the Agent (as SGR mouse-wheel sequences via `chansend`), so the wheel scrolls the
+  Agent's own history without leaving Normal Mode. Set it to `false` to disable.
+- **Also works**: stay in Terminal Mode (don't press `<Esc>`; keep `i`) and use the wheel — Neovim passes
+  mouse events through there natively.
 - **codex users**: pass `--no-alt-screen` (e.g. profile `{ "codex", "--no-alt-screen" }`) — codex then runs
-  inline and preserves terminal scrollback.
+  inline and preserves terminal scrollback, so `gg`/`k` reach older output too.
 
 This is **not a plugin bug** and the `scrollback` option does not apply (it governs the terminal buffer's
 own scrollback). See `experiments/e7_scrollback_alt_screen.md`.
