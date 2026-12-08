@@ -190,21 +190,28 @@ statusline、bufferline 等插件可基于这些自行集成。
 
 ## 已知限制
 
-**鼠标滚轮 / `gg` 翻不到 Agent 更早的输出**（实验 E7）。
+**鼠标滚轮 / `gg` 可能翻不到 Agent 更早的输出**（实验 E7，根因仍在排查）。
 
-全屏 TUI Agent 只渲染「当前可见的一屏」，更早的对话历史存在 **Agent 自己的内部状态**里，从不写进任何
-终端的 scrollback。在外部终端里滚轮仍能翻，是因为滚轮事件被**转发给 Agent**（通过鼠标上报
-`?1000h`/`?1006h` 或 alternate-scroll），由 Agent 自己滚动再重绘。
+这里有两件事，原因可能不同：
 
-- 本插件的 Agent Buffer 打开时处于 **Terminal Mode**，此时滚轮**会**转发。但 `map_esc = true`（默认）
-  把 `<Esc>` 映射为退出到 **Normal Mode**——Normal 模式下滚轮 / `gg` / `k` 变成滚 *buffer*，而 buffer
-  里并没有那段历史，于是「滚动像失效了」。
-- **缓解——留在 Terminal Mode**（别按 `<Esc>`，保持 `i`），用滚轮让 Agent 滚它自己的历史。
+- Normal 模式下的 `gg` / `k` 滚的是 Neovim 终端 buffer 及其自身 scrollback。使用备用屏幕（alt-screen）
+  的全屏 TUI 通常不会把更早的输出留在普通 scrollback 里，所以可能没有更旧的内容可翻。Agent 是否实现了
+  可滚动的内部历史，取决于具体 Agent。
+- 滚轮能否驱动 Agent，取决于当前终端模式及鼠标输入的处理方式。在外部终端里滚轮能带动 Agent，是因为
+  Agent 启用了鼠标跟踪（`?1000h`；`?1006h` 选择 SGR 鼠标*编码格式*，通常需与跟踪模式组合），或终端的
+  alternate-scroll 模式（`?1007h`）把滚轮转换成方向键。
+
+- 本插件的 Agent Buffer 打开时处于 **Terminal Mode**，此时鼠标事件可以交给 Agent。但 `map_esc = true`
+  （默认）把 `<Esc>` 映射为退出到 **Normal Mode**——Normal 模式下滚轮由 Neovim 处理，不再作为终端鼠标
+  输入交给 Agent。这或许能解释「滚轮像失效了」，但**不能单独解释** `gg`/`k` 为何翻不到更早输出。两点都
+  需实测。
+- **可能的缓解（待验证）**——留在 Terminal Mode（别按 `<Esc>`，保持 `i`）并试用滚轮；只有该 Agent 实现
+  了对应的历史视图时，这才会滚动 Agent 自己的历史。
 - **codex 用户**：给 profile 加 `--no-alt-screen`（如 `{ "codex", "--no-alt-screen" }`），codex 会以
-  inline 模式运行并**真正保留终端 scrollback**，Normal 模式的 `gg`/滚轮也能翻。
+  inline 模式运行并保留终端 scrollback。
 
-这**不是插件的 bug**，`scrollback` 选项也管不到（它管的是终端 buffer 自己的 scrollback，不是 Agent
-的内部历史）。详见 `experiments/e7_scrollback_alt_screen.md`。
+这**不是插件的 bug**，`scrollback` 选项也管不到（它管的是终端 buffer 自己的 scrollback）。详见
+`experiments/e7_scrollback_alt_screen.md`。
 
 ## 实验记录
 

@@ -198,24 +198,31 @@ event, the refresh waits for the next `checktime`.
 
 ## Known limitations
 
-**Mouse-wheel / `gg` can't reach an Agent's earlier output** (experiment E7).
+**Mouse-wheel / `gg` may not reach an Agent's earlier output** (experiment E7 — root cause still under
+investigation).
 
-Full-screen TUI Agents render only the *currently visible screen*; earlier conversation history lives in
-the **Agent's own internal state**, never in any terminal's scrollback. In an external terminal the
-mouse-wheel still scrolls that history because the wheel is **forwarded to the Agent** (via mouse
-reporting `?1000h`/`?1006h` or alternate-scroll), and the Agent scrolls itself.
+Two separate things are going on, and they may have different causes:
 
-- In this plugin the Agent buffer starts in **Terminal Mode**, where the wheel *is* forwarded. But
-  `map_esc = true` (default) maps `<Esc>` to leave to **Normal Mode** — and in Normal Mode the wheel /
-  `gg` / `k` scroll the *buffer* instead, which doesn't hold that history. That is why scrolling appears
-  to "stop working."
-- **Mitigation — stay in Terminal Mode** (don't press `<Esc>`; keep `i`) and use the wheel to let the
-  Agent scroll its own history.
-- **codex users**: pass `--no-alt-screen` (e.g. profile `{ "codex", "--no-alt-screen" }`) — codex then
-  runs inline and genuinely preserves terminal scrollback, so Normal-Mode `gg`/wheel work too.
+- `gg` / `k` in Normal Mode scroll the Neovim terminal buffer and its own scrollback. Full-screen TUIs
+  that use the alternate screen usually don't leave earlier output in that normal scrollback, so there may
+  be nothing older to reach. Whether an Agent keeps a scrollable history at all depends on that Agent.
+- The mouse-wheel reaching the Agent depends on the terminal mode and how mouse input is handled. In an
+  external terminal the wheel can drive the Agent because the Agent enables mouse tracking
+  (`?1000h`; `?1006h` selects the SGR mouse *encoding*, usually combined with a tracking mode) or the
+  terminal's alternate-scroll mode (`?1007h`) converts the wheel to arrow keys.
+
+- In this plugin the Agent buffer opens in **Terminal Mode**, where mouse events can be passed to the
+  Agent. But `map_esc = true` (default) maps `<Esc>` to leave to **Normal Mode** — and in Normal Mode the
+  wheel is handled by Neovim, no longer passed to the Agent as terminal mouse input. This may explain the
+  wheel appearing to "stop working," but it does not by itself explain why `gg`/`k` can't reach older
+  output. Both need hands-on testing.
+- **Possible mitigation (unverified)** — stay in Terminal Mode (don't press `<Esc>`; keep `i`) and try the
+  wheel; this only scrolls the Agent's own history if that Agent implements it.
+- **codex users**: pass `--no-alt-screen` (e.g. profile `{ "codex", "--no-alt-screen" }`) — codex then runs
+  inline and preserves terminal scrollback.
 
 This is **not a plugin bug** and the `scrollback` option does not apply (it governs the terminal buffer's
-own scrollback, not the Agent's internal history). See `experiments/e7_scrollback_alt_screen.md`.
+own scrollback). See `experiments/e7_scrollback_alt_screen.md`.
 
 ## Experiments
 
