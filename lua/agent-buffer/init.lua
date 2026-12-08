@@ -190,12 +190,14 @@ local function wire_normal_scroll(bufnr)
     return
   end
   local function scroll(dir)
-    -- 用鼠标当前位置作为滚轮事件的坐标（SGR 需要 1-based 列/行）。
+    -- 滚轮事件的坐标要用「屏幕/窗口格子」位置，不是 buffer 文本位置（终端格子才对得上 Agent 的网格）。
+    -- getmousepos() 的 screencol/screenrow 是屏幕绝对格子；wincol/winrow 是窗口内格子。
+    -- Agent 的可滚动区域在它自己的窗口内，用窗口内格子更贴切；取不到再退回屏幕格子、最后退回 1。
     local pos = vim.fn.getmousepos()
     local col, row = 1, 1
     if type(pos) == "table" then
-      col = math.max(1, tonumber(pos.column) or 1)
-      row = math.max(1, tonumber(pos.row) or 1)
+      col = math.max(1, tonumber(pos.wincol) or tonumber(pos.screencol) or 1)
+      row = math.max(1, tonumber(pos.winrow) or tonumber(pos.screenrow) or 1)
     end
     M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = vim.v.count1 })
   end
@@ -324,26 +326,36 @@ function M.send(text, opts)
   return true
 end
 
----构造 SGR 鼠标滚轮转义序列（E7：Normal 模式下转发滚轮给 Agent）。
----SGR 鼠标格式：`CSI < b ; x ; y M`，滚轮上 b=64，滚轮下 b=65，x/y 为 1-based 列/行。
----Agent（开了鼠标跟踪 ?1000h/?1006h）收到后会滚动自己的历史视图。
+---构造鼠标滚轮转义序列（E7：Normal 模式下转发滚轮给 Agent）。
+---支持两种编码（不同 Agent 开的鼠标模式不同，认的序列也不同）：
+---  "sgr" = SGR 增强：`CSI < b ; x ; y M`，滚轮上 b=64、下 b=65，x/y 为 1-based 列/行。需 Agent 开 ?1006h。
+---  "x10" = 老式 X10：`CSI M` + 3 个字节 `(b+32) (x+32) (y+32)`，滚轮上 b=64、下 b=65。需 Agent 开 ?1000h。
 ---@param dir "up"|"down"
 ---@param col integer 1-based 列
 ---@param row integer 1-based 行
 ---@param count integer 重复次数（滚轮格数）
+---@param encoding? "sgr"|"x10" 缺省用 config.options.normal_scroll_encoding
 ---@return string
-function M.wheel_sequence(dir, col, row, count)
+function M.wheel_sequence(dir, col, row, count, encoding)
   local button = (dir == "up") and 64 or 65
   col = math.max(1, math.floor(tonumber(col) or 1))
   row = math.max(1, math.floor(tonumber(row) or 1))
   count = math.max(1, math.floor(tonumber(count) or 1))
-  local one = string.format("\27[<%d;%d;%dM", button, col, row)
+  encoding = encoding or config.options.normal_scroll_encoding
+  local one
+  if encoding == "x10" then
+    -- X10：CSI M + button+32 + col+32 + row+32（字节值，滚轮无 release）
+    one = string.format("\27[M%c%c%c", button + 32, col + 32, row + 32)
+  else
+    -- SGR（默认）
+    one = string.format("\27[<%d;%d;%dM", button, col, row)
+  end
   return one:rep(count)
 end
 
 ---把滚轮事件转发给 Agent（Normal 模式下让 Agent 滚自己的历史，E7）。
 ---@param dir "up"|"down"
----@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer }
+---@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer, encoding?: "sgr"|"x10" }
 ---@return boolean
 function M.scroll(dir, opts)
   opts = opts or {}
@@ -364,7 +376,7 @@ function M.scroll(dir, opts)
   local col = opts.col or 1
   local row = opts.row or 1
   local count = opts.count or 1
-  local data = M.wheel_sequence(dir, col, row, count)
+  local data = M.wheel_sequence(dir, col, row, count, opts.encoding)
   vim.fn.chansend(meta.job_id, data)
   return true
 end
