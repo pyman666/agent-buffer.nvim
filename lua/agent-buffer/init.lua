@@ -55,6 +55,20 @@ local function on_job_exit(bufnr, profile_name, code)
   refresh.maybe_shutdown()
 end
 
+local function agent_buffer_name(profile_name)
+  local used = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    used[vim.api.nvim_buf_get_name(b)] = true
+  end
+  local base = "term://agent-buffer/" .. profile_name
+  local name, n = base, 1
+  while used[name] do
+    n = n + 1
+    name = ("%s-%d"):format(base, n)
+  end
+  return name
+end
+
 local function start_job_in_buffer(bufnr, profile_name)
   local opts = config.options
   local profile = opts.profiles[profile_name]
@@ -89,7 +103,8 @@ local function start_job_in_buffer(bufnr, profile_name)
   set_buffer_meta(bufnr, meta)
 
   -- 便于辨认的 Buffer 名称（保持 buftype=terminal；改名不影响终端 job / TermClose）。
-  pcall(vim.api.nvim_buf_set_name, bufnr, ("term://agent-buffer/%s/%d"):format(profile_name, job_id))
+  -- tabline 只显示最后一段，所以末段用 profile 名；同名 Buffer 已存在时依次用 -2、-3…
+  pcall(vim.api.nvim_buf_set_name, bufnr, agent_buffer_name(profile_name))
 
   refresh.enable(bufnr, {
     debounce_ms = config.options.refresh_debounce_ms,

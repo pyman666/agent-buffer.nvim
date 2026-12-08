@@ -72,7 +72,10 @@ ok(vim.b[buf].agent_buffer and vim.b[buf].agent_buffer.status == "running",
 local job_id = vim.b[buf].agent_buffer.job_id
 ok(job_id and job_id > 0, "job_id is set and > 0")
 local bufname = vim.api.nvim_buf_get_name(buf)
-ok(bufname:find("term://agent-buffer/default", 1, true) ~= nil, "buffer has identifiable name (got '" .. bufname .. "')")
+ok(vim.fn.fnamemodify(bufname, ":t") == "default", "buffer name tail is the profile name (got '" .. bufname .. "')")
+local second = ab.new("default")
+local second_name = vim.api.nvim_buf_get_name(second)
+ok(vim.fn.fnamemodify(second_name, ":t") == "default-2", "second buffer of same profile gets -2 suffix (got '" .. second_name .. "')")
 
 -- 2) 隐藏显示该 Buffer 的窗口后，进程仍存活
 vim.cmd("enew") -- 切到新 buffer，agent buffer 因 bufhidden=hide 被隐藏
