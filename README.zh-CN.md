@@ -28,7 +28,7 @@
 }
 ```
 
-**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`。
+**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`、`copilot`（GitHub Copilot CLI）。
 命令按 OS 自动适配（Windows 用 `.cmd` 变体避 E903，macOS/Linux 用原命令名）。
 默认 profile 不填时自动挑 `claude`（否则取第一个）。
 
@@ -38,7 +38,7 @@
 require("agent-buffer").setup({
   profiles = {
     -- 覆盖内置 claude，加会话恢复（-c 恢复最近一次 session，Agent 自身参数，插件不解释）
-    claude = { cmd = { "claude", "-c" } },   -- codex 用 { "codex", "resume", "--last" }
+    claude = { cmd = { "claude", "-c" } },       -- codex 用 { "codex", "resume", "--last" }，copilot 用 { "copilot", "--continue" }
     myagent = { cmd = { "my-agent-cli" } },  -- 追加自定义 Agent
   },
   default_profile = "claude",
@@ -53,7 +53,7 @@ require("agent-buffer").setup({
 ## 快速开始
 
 ```lua
--- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex，开箱即用）
+-- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex/copilot，开箱即用）
 require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
@@ -123,7 +123,7 @@ vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = tru
 ### 多 Agent 绑定示例
 
 内置了多个 Agent profile 时，用「动作 + agent」的两级键位最省心：`<leader>a` + 动作 + agent。
-动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x` = pi / claude / opencode / codex。
+动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x`/`g` = pi / claude / opencode / codex / copilot。
 每个组合都补全到 3 键，没有裸 2 键前缀，不会有多键 timeout 延迟。
 
 ```lua
@@ -132,6 +132,7 @@ local agents = {
   c = { profile = "claude",   name = "claude" },
   o = { profile = "opencode", name = "opencode" },
   x = { profile = "codex",    name = "codex" },
+  g = { profile = "copilot",  name = "copilot" },
 }
 local actions = {
   v = { desc = "vertical split", open = function(prof) vim.cmd("vertical AgentBuffer " .. prof) end },

@@ -29,7 +29,7 @@ commands, and extension points.
 }
 ```
 
-**Popular Agent profiles are built in, out of the box** (no hand-writing): `pi`, `claude`, `opencode`, `codex`.
+**Popular Agent profiles are built in, out of the box** (no hand-writing): `pi`, `claude`, `opencode`, `codex`, `copilot` (GitHub Copilot CLI).
 Commands are adapted per OS (Windows uses the `.cmd` variant to avoid E903; macOS/Linux use the bare command name).
 If `default_profile` is omitted, `claude` is picked automatically (otherwise the first one).
 
@@ -40,7 +40,7 @@ same name overrides, new names are added):
 require("agent-buffer").setup({
   profiles = {
     -- Override the built-in claude to resume the last session (-c is the Agent's own flag)
-    claude = { cmd = { "claude", "-c" } },  -- codex uses { "codex", "resume", "--last" }
+    claude = { cmd = { "claude", "-c" } },      -- codex uses { "codex", "resume", "--last" }, copilot uses { "copilot", "--continue" }
     myagent = { cmd = { "my-agent-cli" } }, -- add a custom Agent
   },
   default_profile = "claude",
@@ -56,7 +56,7 @@ require("agent-buffer").setup({
 ## Quick start
 
 ```lua
--- 1) Install + one line of config (pi/claude/opencode/codex built in, out of the box)
+-- 1) Install + one line of config (pi/claude/opencode/codex/copilot built in, out of the box)
 require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
@@ -130,7 +130,7 @@ vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = tru
 
 With several Agent profiles, a two-level "action + agent" scheme is the least effort:
 `<leader>a` + action + agent. Actions `v`/`s`/`t`/`f` = vertical split / horizontal split / new tab / current
-file; agents `p`/`c`/`o`/`x` = pi / claude / opencode / codex. Every combo completes to 3 keys with no bare
+file; agents `p`/`c`/`o`/`x`/`g` = pi / claude / opencode / codex / copilot. Every combo completes to 3 keys with no bare
 2-key prefix, so there is no multi-key timeout delay.
 
 ```lua
@@ -139,6 +139,7 @@ local agents = {
   c = { profile = "claude",   name = "claude" },
   o = { profile = "opencode", name = "opencode" },
   x = { profile = "codex",    name = "codex" },
+  g = { profile = "copilot",  name = "copilot" },
 }
 local actions = {
   v = { desc = "vertical split", open = function(prof) vim.cmd("vertical AgentBuffer " .. prof) end },

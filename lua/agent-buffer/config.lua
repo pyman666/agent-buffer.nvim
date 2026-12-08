@@ -2,7 +2,7 @@ local M = {}
 
 -- 内置常用 Agent profile，开箱即用（用户可覆盖/追加，见 setup 的合并逻辑）。
 -- cmd 只放裸命令，不带会话恢复 flag——默认开新会话更安全；想恢复的用户自己加
--- （如 pi/claude/opencode 加 -c，codex 用 resume --last，见 README）。
+-- （如 pi/claude/opencode 加 -c，codex 用 resume --last，copilot 用 --continue，见 README）。
 -- Windows：npm CLI 的 sh 包装脚本不能直接 jobstart（E903），用 .cmd 变体；
 --         macOS/Linux 用原命令名。
 local function builtin_profiles()
@@ -15,6 +15,7 @@ local function builtin_profiles()
     claude   = { cmd = { exe("claude") } },
     opencode = { cmd = { exe("opencode") } },
     codex    = { cmd = { exe("codex") } },
+    copilot  = { cmd = { exe("copilot") } },
   }
 end
 
