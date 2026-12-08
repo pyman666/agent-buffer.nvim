@@ -196,10 +196,31 @@ statusline, bufferline, and similar plugins can integrate based on these.
 missed once but converges on a later `checktime`; if the Agent writes and then goes **silent** with no other
 event, the refresh waits for the next `checktime`.
 
+## Known limitations
+
+**Mouse-wheel / `gg` can't reach an Agent's earlier output** (experiment E7).
+
+Full-screen TUI Agents render only the *currently visible screen*; earlier conversation history lives in
+the **Agent's own internal state**, never in any terminal's scrollback. In an external terminal the
+mouse-wheel still scrolls that history because the wheel is **forwarded to the Agent** (via mouse
+reporting `?1000h`/`?1006h` or alternate-scroll), and the Agent scrolls itself.
+
+- In this plugin the Agent buffer starts in **Terminal Mode**, where the wheel *is* forwarded. But
+  `map_esc = true` (default) maps `<Esc>` to leave to **Normal Mode** — and in Normal Mode the wheel /
+  `gg` / `k` scroll the *buffer* instead, which doesn't hold that history. That is why scrolling appears
+  to "stop working."
+- **Mitigation — stay in Terminal Mode** (don't press `<Esc>`; keep `i`) and use the wheel to let the
+  Agent scroll its own history.
+- **codex users**: pass `--no-alt-screen` (e.g. profile `{ "codex", "--no-alt-screen" }`) — codex then
+  runs inline and genuinely preserves terminal scrollback, so Normal-Mode `gg`/wheel work too.
+
+This is **not a plugin bug** and the `scrollback` option does not apply (it governs the terminal buffer's
+own scrollback, not the Agent's internal history). See `experiments/e7_scrollback_alt_screen.md`.
+
 ## Experiments
 
-`experiments/` holds the E1–E6 scripts and findings (E1 file refresh, E2 trigger strategy, E3 restart,
-E4 delete lifecycle, E5 multi-line send, E6 resize).
+`experiments/` holds the E1–E7 scripts and findings (E1 file refresh, E2 trigger strategy, E3 restart,
+E4 delete lifecycle, E5 multi-line send, E6 resize, E7 scrollback/alt-screen).
 
 ## Testing
 

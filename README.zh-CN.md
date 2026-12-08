@@ -188,9 +188,27 @@ statusline、bufferline 等插件可基于这些自行集成。
 **已知局限**（实验 E1/E2 结论）：写盘发生在一次 `checktime` 的竞态窗口内可能漏一次，但会随后续
 `checktime` 收敛；Agent 写盘后**不再输出**且没有其它事件时，要等下一次 `checktime` 才刷新。
 
+## 已知限制
+
+**鼠标滚轮 / `gg` 翻不到 Agent 更早的输出**（实验 E7）。
+
+全屏 TUI Agent 只渲染「当前可见的一屏」，更早的对话历史存在 **Agent 自己的内部状态**里，从不写进任何
+终端的 scrollback。在外部终端里滚轮仍能翻，是因为滚轮事件被**转发给 Agent**（通过鼠标上报
+`?1000h`/`?1006h` 或 alternate-scroll），由 Agent 自己滚动再重绘。
+
+- 本插件的 Agent Buffer 打开时处于 **Terminal Mode**，此时滚轮**会**转发。但 `map_esc = true`（默认）
+  把 `<Esc>` 映射为退出到 **Normal Mode**——Normal 模式下滚轮 / `gg` / `k` 变成滚 *buffer*，而 buffer
+  里并没有那段历史，于是「滚动像失效了」。
+- **缓解——留在 Terminal Mode**（别按 `<Esc>`，保持 `i`），用滚轮让 Agent 滚它自己的历史。
+- **codex 用户**：给 profile 加 `--no-alt-screen`（如 `{ "codex", "--no-alt-screen" }`），codex 会以
+  inline 模式运行并**真正保留终端 scrollback**，Normal 模式的 `gg`/滚轮也能翻。
+
+这**不是插件的 bug**，`scrollback` 选项也管不到（它管的是终端 buffer 自己的 scrollback，不是 Agent
+的内部历史）。详见 `experiments/e7_scrollback_alt_screen.md`。
+
 ## 实验记录
 
-`experiments/` 下有 E1–E6 的实验脚本与结论（E1 文件刷新、E2 触发策略、E3 Restart、E4 删除生命周期、E5 多行发送、E6 resize）。
+`experiments/` 下有 E1–E7 的实验脚本与结论（E1 文件刷新、E2 触发策略、E3 Restart、E4 删除生命周期、E5 多行发送、E6 resize、E7 scrollback/备用屏）。
 
 ## 测试
 
