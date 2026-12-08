@@ -233,6 +233,29 @@ if esc and esc.callback then
   ab.send_esc = original_send_esc
 end
 
+-- 7) dialog_hint：屏幕底部几行出现提示（可被折行）=> 发 Esc；只在历史里出现不算。
+ab.setup({
+  profiles = { hinted = { cmd = long_cmd, dialog_hint = "Esc to close" } },
+  default_profile = "hinted",
+  auto_insert = false,
+})
+local esc5 = t_esc(ab.open("hinted"))
+ok(esc5 and type(esc5.callback) == "function", "dialog_hint: <Esc> mapped to a callback")
+if esc5 and esc5.callback then
+  local test_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_current_buf(test_buf)
+  local sent = 0
+  local original_send_esc = ab.send_esc
+  ab.send_esc = function() sent = sent + 1; return true end
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false, { "Resume session", "  search · Enter · Esc to", "  close", "" })
+  esc5.callback()
+  ok(sent == 1, "dialog_hint wrapped across bottom lines: <Esc> is sent to the agent")
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false, { "old: Esc to close", "a", "b", "c", "❯", "esc to interrupt" })
+  esc5.callback()
+  ok(sent == 1, "dialog_hint only in history / lowercase interrupt hint: <Esc> leaves terminal mode")
+  ab.send_esc = original_send_esc
+end
+
 if #failures == 0 then
   print(("Phase 6 normal scroll: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")

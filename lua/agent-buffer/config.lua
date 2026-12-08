@@ -12,7 +12,7 @@ local function builtin_profiles()
   end
   return {
     pi       = { cmd = { exe("pi") } },
-    claude   = { cmd = { exe("claude") } },
+    claude   = { cmd = { exe("claude") }, dialog_hint = { "Esc to close", "Esc to clear" } },
     opencode = { cmd = { exe("opencode") }, input_marker = "┃" },
     codex    = { cmd = { exe("codex") } },
     copilot  = { cmd = { exe("copilot") }, input_marker = "┃" },

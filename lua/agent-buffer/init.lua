@@ -183,10 +183,22 @@ end
 
 -- 在 Agent Buffer 上做 buffer-local 的 Terminal Mode <Esc> 映射（herdr 风格：一键切回 Normal）。
 -- buffer-local：只作用于 Agent Buffer，不影响其他终端或普通 Buffer。
--- 在 Agent Buffer 的 Terminal Mode 上把 <Esc> 映射为退出到 Normal。
--- profile 配了 input_marker（输入框左边框字符，如 "┃"）时智能分流（E8）：
--- 光标所在行、光标左侧出现该字符 => 光标在输入框 => 退到 Normal；
--- 否则 Agent 正处于弹窗/菜单（不能输入），把 Esc 原样发给 Agent 关闭它。
+-- 在 Agent Buffer 的 Terminal Mode 上把 <Esc> 映射为退出到 Normal。按 profile 智能分流（E8），
+-- 判定为「Agent 正处于弹窗/菜单（不能输入）」时把 Esc 原样发给 Agent 关闭它：
+--   input_marker（输入框左边框字符，如 "┃"）：光标行、光标左侧没有该字符 => 弹窗。
+--     适用于把真实光标放在输入框里的 Agent（opencode/copilot）。
+--   dialog_hint（纯文本，如 "Esc to close"）：屏幕底部几行出现该提示 => 弹窗。
+--     适用于隐藏真实光标、光标位置不可信的 Agent（claude）。
+local function as_list(v)
+  if type(v) == "string" then
+    return { v }
+  end
+  if type(v) == "table" and #v > 0 then
+    return v
+  end
+  return nil
+end
+
 local function cursor_in_input_box(markers)
   local win = vim.api.nvim_get_current_win()
   local cur = vim.api.nvim_win_get_cursor(win)
@@ -200,16 +212,40 @@ local function cursor_in_input_box(markers)
   return false
 end
 
+-- 只看窗口可见区域最后 3 行非空行：弹窗的按键提示在底部，避免匹配到历史对话里的同样文字。
+-- 窄窗口下提示可能被折行，故拼接后压缩空白再匹配。
+local function bottom_has_hint(hints)
+  local win = vim.api.nvim_get_current_win()
+  local buf = vim.api.nvim_win_get_buf(win)
+  local top = vim.fn.line("w0", win)
+  local bottom = vim.fn.line("w$", win)
+  local lines = vim.api.nvim_buf_get_lines(buf, top - 1, bottom, false)
+  local tail = {}
+  for i = #lines, 1, -1 do
+    if lines[i]:find("%S") then
+      table.insert(tail, 1, lines[i])
+      if #tail >= 3 then
+        break
+      end
+    end
+  end
+  local text = table.concat(tail, " "):gsub("%s+", " ")
+  for _, h in ipairs(hints) do
+    if text:find(h, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
 local function wire_term_esc(bufnr, profile_name)
   if not config.options.map_esc then
     return
   end
   local profile = config.options.profiles[profile_name] or {}
-  local markers = profile.input_marker
-  if type(markers) == "string" then
-    markers = { markers }
-  end
-  if type(markers) ~= "table" or #markers == 0 then
+  local markers = as_list(profile.input_marker)
+  local hints = as_list(profile.dialog_hint)
+  if not markers and not hints then
     vim.keymap.set("t", "<Esc>", "<C-\\><C-n>", {
       buffer = bufnr,
       silent = true,
@@ -219,10 +255,11 @@ local function wire_term_esc(bufnr, profile_name)
     return
   end
   vim.keymap.set("t", "<Esc>", function()
-    if cursor_in_input_box(markers) then
-      vim.cmd.stopinsert()
-    else
+    local in_dialog = (hints and bottom_has_hint(hints)) or (markers and not cursor_in_input_box(markers))
+    if in_dialog then
       M.send_esc(bufnr)
+    else
+      vim.cmd.stopinsert()
     end
   end, {
     buffer = bufnr,

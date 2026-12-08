@@ -89,11 +89,13 @@ behave natively.
 > to `<Plug>(AgentBufferTermNormal)`. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
 > press `i`/`a` in the Agent window to re-enter its input box.
 >
-> **Smart `<Esc>` (built in for opencode/copilot)**: when a profile sets `input_marker` (the input box's left
-> border character, e.g. `"┃"`), `<Esc>` returns to Normal only while the cursor is in the input box (the
-> marker appears left of the cursor on its line). Otherwise the Agent is showing a dialog/menu (e.g. the
-> opencode session picker, copilot `/settings`) and `<Esc>` is sent to the Agent to close it. If it guesses
-> wrong, use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually. Set `input_marker = false` to
+> **Smart `<Esc>` (built in for opencode/copilot/claude)**: when the Agent is showing a dialog/menu (no input
+> possible — e.g. the opencode session picker, copilot `/settings`, claude `/resume`), `<Esc>` is sent to the
+> Agent to close it; otherwise it returns to Normal as usual. Two per-profile signals:
+> `input_marker` (input box left border, e.g. `"┃"`) — dialog when it is absent left of the cursor on its line;
+> suits Agents that keep the real cursor in the input box. `dialog_hint` (e.g. `"Esc to close"`) — dialog when
+> the hint appears in the bottom few lines; suits Agents that hide the real cursor (claude). If it guesses
+> wrong, use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually. Set either to `false` to
 > disable.
 
 ## Commands
