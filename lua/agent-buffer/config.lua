@@ -39,6 +39,12 @@ M.defaults = {
   -- 开启后，在 Agent Buffer 的 Normal 模式滚轮会驱动 Agent 自己滚动，无需切回 Terminal Mode。
   -- 仅作用于 Agent Buffer（buffer-local），不影响普通 Buffer 的滚轮。
   normal_scroll = true,
+  -- Normal 模式下把 j/k 劫持成「翻 Agent 历史」（发 normal_scroll_send 序列给 Agent），
+  -- 让按住 k/j 能连续往上/往下翻 Agent 的历史，无需切回 Terminal Mode。
+  -- 仅作用于 Agent Buffer（buffer-local）；副作用：Agent Buffer 上 j/k 不再移动 buffer 光标
+  -- （buffer 里本就没有历史可看，影响不大）。gg/G 不做：历史在 Agent 内部分页，无法得知何时到顶。
+  -- 设 false 可关闭（恢复 j/k 原生移动光标）。
+  normal_scroll_keys = true,
   -- 转发给 Agent 的「滚动」用哪种字节序列。opencode/pi 实测对鼠标序列（sgr/x10）都无反应，
   -- 故提供键盘滚动键作为备选（很多 TUI 的历史滚动也响应这些键）：
   --   "sgr"  = SGR 鼠标滚轮（CSI < 64/65 ; x ; y M），需 Agent 开 ?1006h。

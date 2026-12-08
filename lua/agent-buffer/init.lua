@@ -211,6 +211,33 @@ local function wire_normal_scroll(bufnr)
     silent = true,
     desc = "agent-buffer: scroll agent history down (forward wheel)",
   })
+
+  -- j/k 劫持成「翻 Agent 历史」：按住靠 key-repeat 连发，count 一次翻多页。
+  -- 走和滚轮同一套字节（normal_scroll_send），既然滚轮好使，j/k 也应好使。
+  if config.options.normal_scroll_keys then
+    local function keysend(dir)
+      -- 键盘滚动键（page/arrow）不需要坐标；鼠标序列用窗口内格子。
+      local col, row = 1, 1
+      if config.options.normal_scroll_send == "sgr" or config.options.normal_scroll_send == "x10" then
+        local pos = vim.fn.getmousepos()
+        if type(pos) == "table" then
+          col = math.max(1, tonumber(pos.wincol) or tonumber(pos.screencol) or 1)
+          row = math.max(1, tonumber(pos.winrow) or tonumber(pos.screenrow) or 1)
+        end
+      end
+      M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = vim.v.count1 })
+    end
+    vim.keymap.set("n", "k", function() keysend("up") end, {
+      buffer = bufnr,
+      silent = true,
+      desc = "agent-buffer: scroll agent history up",
+    })
+    vim.keymap.set("n", "j", function() keysend("down") end, {
+      buffer = bufnr,
+      silent = true,
+      desc = "agent-buffer: scroll agent history down",
+    })
+  end
 end
 
 -- 创建并显示一个新的 Agent Buffer（复用公共流程）。

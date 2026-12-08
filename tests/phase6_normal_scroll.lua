@@ -83,6 +83,10 @@ end
 ok(has_mapping(agent, "<ScrollWheelUp>"), "normal_scroll=true: <ScrollWheelUp> mapped on agent buffer")
 ok(has_mapping(agent, "<ScrollWheelDown>"), "normal_scroll=true: <ScrollWheelDown> mapped on agent buffer")
 
+-- normal_scroll_keys=true（默认）：j/k 劫持成翻 Agent 历史
+ok(has_mapping(agent, "k"), "normal_scroll_keys=true: k mapped on agent buffer")
+ok(has_mapping(agent, "j"), "normal_scroll_keys=true: j mapped on agent buffer")
+
 -- 4) normal_scroll=false：映射不存在
 --    注意：M.open 会复用同 profile 的存活 Buffer（已带映射），所以先 kill 掉第一个 Agent，
 --    强制下次 open 新建 Buffer，才能验证 normal_scroll=false 时不装映射。
@@ -100,6 +104,22 @@ ok(not has_mapping(agent2, "<ScrollWheelUp>"), "normal_scroll=false: <ScrollWhee
 ok(not has_mapping(agent2, "<ScrollWheelDown>"), "normal_scroll=false: <ScrollWheelDown> NOT mapped")
 -- 但 scroll() 仍可手动调用（映射只是便利层）
 ok(ab.scroll("up", { bufnr = agent2 }) == true, "normal_scroll=false: scroll() still works manually")
+
+-- 5) normal_scroll_keys=false：j/k 不被劫持（保留原生移动光标）
+vim.api.nvim_set_current_buf(agent2)
+vim.fn.jobstop(vim.b[agent2].agent_buffer.job_id)
+vim.wait(1200, function() return vim.fn.jobwait({ vim.b[agent2].agent_buffer.job_id }, 0)[1] ~= -1 end, 50)
+ab.setup({
+  profiles = { long = { cmd = long_cmd } },
+  default_profile = "long",
+  auto_insert = false,
+  normal_scroll = true,          -- 滚轮仍转发
+  normal_scroll_keys = false,    -- 但 j/k 不劫持
+})
+local agent3 = ab.open("long")
+ok(has_mapping(agent3, "<ScrollWheelUp>"), "normal_scroll_keys=false: wheel still mapped")
+ok(not has_mapping(agent3, "k"), "normal_scroll_keys=false: k NOT hijacked")
+ok(not has_mapping(agent3, "j"), "normal_scroll_keys=false: j NOT hijacked")
 
 if #failures == 0 then
   print(("Phase 6 normal scroll: ALL %d PASSED"):format(passed))
