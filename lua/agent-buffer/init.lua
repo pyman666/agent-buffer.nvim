@@ -59,12 +59,11 @@ local function start_job_in_buffer(bufnr, profile_name)
   local opts = config.options
   local profile = opts.profiles[profile_name]
   if not profile or not profile.cmd or #profile.cmd == 0 then
-    notify(("profile '%s' is not configured with a valid cmd"):format(tostring(profile_name)), vim.log.levels.ERROR)
-    return nil
+    return nil, ("profile '%s' is not configured with a valid cmd"):format(tostring(profile_name))
   end
 
   local cwd = profile.cwd or vim.fn.getcwd()
-  local job_id = vim.fn.jobstart(profile.cmd, {
+  local ok, job_id = pcall(vim.fn.jobstart, profile.cmd, {
     term = true,
     cwd = cwd,
     env = profile.env,
@@ -74,9 +73,9 @@ local function start_job_in_buffer(bufnr, profile_name)
     end,
   })
 
-  if job_id <= 0 then
-    notify("failed to start job (jobstart returned " .. tostring(job_id) .. ")", vim.log.levels.ERROR)
-    return nil
+  if not ok or job_id <= 0 then
+    local reason = ok and ("jobstart returned " .. job_id) or tostring(job_id)
+    return nil, ("failed to start profile '%s': %s"):format(profile_name, reason)
   end
 
   local meta = {
@@ -265,23 +264,41 @@ end
 local function create_buffer(profile_name, smods)
   profile_name = profile_name or config.options.default_profile
 
+  local previous_win = vim.api.nvim_get_current_win()
+  local previous_buf = vim.api.nvim_get_current_buf()
   local placeholder = open_window_for(smods)
+  local agent_win = vim.api.nvim_get_current_win()
   local bufnr = vim.api.nvim_create_buf(true, false)
-  vim.api.nvim_set_current_buf(bufnr)
-  delete_placeholder(placeholder)
+  local displayed, err = pcall(vim.api.nvim_set_current_buf, bufnr)
+  local job_id
+  if displayed then
+    -- Terminal 相关选项必须在 jobstart 之前设置（scrollback 在终端创建时读取）。
+    vim.bo[bufnr].bufhidden = "hide"
+    vim.bo[bufnr].scrollback = config.options.scrollback
+    wire_term_esc(bufnr)
+    wire_normal_scroll(bufnr)
+    job_id, err = start_job_in_buffer(bufnr, profile_name)
+  end
 
-  -- Terminal 相关选项必须在 jobstart 之前设置（scrollback 在终端创建时读取）。
-  vim.bo[bufnr].bufhidden = "hide"
-  vim.bo[bufnr].scrollback = config.options.scrollback
-  wire_term_esc(bufnr)
-  wire_normal_scroll(bufnr)
-
-  local job_id = start_job_in_buffer(bufnr, profile_name)
   if not job_id then
-    pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+    if agent_win ~= previous_win and vim.api.nvim_win_is_valid(agent_win) then
+      vim.api.nvim_win_close(agent_win, true)
+    end
+    if vim.api.nvim_win_is_valid(previous_win) then
+      if vim.api.nvim_buf_is_valid(previous_buf) and vim.api.nvim_win_get_buf(previous_win) == bufnr then
+        vim.api.nvim_win_set_buf(previous_win, previous_buf)
+      end
+      vim.api.nvim_set_current_win(previous_win)
+    end
+    if vim.api.nvim_buf_is_valid(bufnr) then
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end
+    delete_placeholder(placeholder)
+    notify(tostring(err), vim.log.levels.ERROR)
     return nil
   end
 
+  delete_placeholder(placeholder)
   if config.options.auto_insert then
     -- 进入 Terminal Mode。终端光标由终端自身管理：TUI Agent 会把它放在自己的输入框。
     vim.cmd.startinsert()
@@ -398,7 +415,8 @@ function M.wheel_sequence(dir, col, row, count, send)
     one = string.format("\27[<%d;%d;%dM", button, col, row)
   elseif send == "x10" then
     local button = (dir == "up") and 64 or 65
-    one = string.format("\27[M%c%c%c", button + 32, col + 32, row + 32)
+    -- X10 encodes each coordinate as a single byte with a 32-byte offset.
+    one = string.format("\27[M%c%c%c", button + 32, math.min(col, 223) + 32, math.min(row, 223) + 32)
   elseif send == "arrow" then
     one = (dir == "up") and "\27[A" or "\27[B"
   elseif send == "opencode_line" then
@@ -470,11 +488,21 @@ function M.send_visual()
     notify("no running agent buffer to send to", vim.log.levels.WARN)
     return false
   end
-  local s = vim.api.nvim_get_current_buf()
-  local start = vim.api.nvim_buf_get_mark(s, "<")
-  local finish = vim.api.nvim_buf_get_mark(s, ">")
-  local text = table.concat(vim.api.nvim_buf_get_text(s, start[1] - 1, start[2], finish[1] - 1, finish[2], {}), "\n")
-  return M.send(text, { bufnr = target })
+  local mode = vim.fn.mode()
+  local start, finish
+  if mode == "v" or mode == "V" or mode == "\22" then
+    start, finish = vim.fn.getpos("v"), vim.fn.getpos(".")
+  else
+    -- Visual mappings run before '< and '> are updated; these marks are for Ex/Lua calls after leaving Visual.
+    mode = vim.fn.visualmode()
+    start, finish = vim.fn.getpos("'<"), vim.fn.getpos("'>")
+  end
+  if mode == "" or start[2] == 0 or finish[2] == 0 then
+    notify("no visual selection in current buffer", vim.log.levels.WARN)
+    return false
+  end
+  local lines = vim.fn.getregion(start, finish, { type = mode })
+  return M.send(table.concat(lines, "\n"), { bufnr = target })
 end
 
 ---在垂直分屏中打开 Agent，并把当前文件路径作为上下文发送给 Agent（不带行号）。

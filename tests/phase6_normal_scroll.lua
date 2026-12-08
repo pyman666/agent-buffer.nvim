@@ -54,6 +54,8 @@ ok(ab.wheel_sequence("up", 1, 1, 1, "x10") == "\27[M`!!", "wheel_sequence x10 up
 ok(ab.wheel_sequence("down", 1, 1, 1, "x10") == "\27[Ma!!", "wheel_sequence x10 down single")
 -- x10 col=2,row=3：col+32=34, row+32=35
 ok(ab.wheel_sequence("up", 2, 3, 1, "x10") == "\27[M`\"#", "wheel_sequence x10 coords offset by 32")
+ok(ab.wheel_sequence("up", 224, 300, 1, "x10") == "\27[M`" .. string.char(255, 255),
+  "wheel_sequence x10 clamps coordinates that would wrap to invalid bytes")
 
 -- 2) scroll() 契约：非 Agent Buffer 返回 false
 ab.setup({

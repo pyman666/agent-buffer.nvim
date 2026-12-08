@@ -94,6 +94,27 @@ local ok2, err2 = pcall(refresh.disable, refresh_buf) -- 再次调用应幂等
 ok(ok2, "disable is idempotent (second call no error)" .. (err2 and (" (" .. tostring(err2) .. ")") or ""))
 ok(not refresh.has_active(), "no active refresh after disabling the only buffer")
 
+local timer_start = vim.fn.timer_start
+local delays = {}
+vim.fn.timer_start = function(delay, ...)
+  delays[#delays + 1] = delay
+  return timer_start(delay, ...)
+end
+
+vim.api.nvim_buf_set_lines(refresh_buf, 0, -1, false, { "after disable" })
+ok(#delays == 0, "editing after disable does not schedule another refresh")
+
+-- Disable and re-enable before on_lines gets an opportunity to detach.
+delays = {}
+refresh.enable(refresh_buf, { debounce_ms = 80 })
+refresh.disable(refresh_buf)
+refresh.enable(refresh_buf, { debounce_ms = 90 })
+vim.api.nvim_buf_set_lines(refresh_buf, 0, -1, false, { "after re-enable" })
+ok(vim.deep_equal(delays, { 90 }), "re-enabling uses one listener with the new debounce")
+vim.fn.timer_start = timer_start
+refresh.disable(refresh_buf)
+refresh.maybe_shutdown()
+
 if #failures == 0 then
   print(("Phase 2 lifecycle: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")

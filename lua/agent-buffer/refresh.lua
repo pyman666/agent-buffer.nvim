@@ -72,44 +72,46 @@ function M.enable(bufnr, opts)
 
   if not attached[bufnr] then
     attached[bufnr] = true
-    timers[bufnr] = timers[bufnr] or {}
+    local t = {}
+    timers[bufnr] = t
 
-    local ok, err = pcall(vim.api.nvim_buf_attach, bufnr, false, {
+    local ok, result = pcall(vim.api.nvim_buf_attach, bufnr, false, {
       on_lines = function()
-        local t = timers[bufnr]
-        if not t then
-          t = {}
-          timers[bufnr] = t
+        -- Lua buffer callbacks detach by returning true, even if a new listener has since attached.
+        if timers[bufnr] ~= t then
+          return true
         end
         if t.debounce then
           pcall(vim.fn.timer_stop, t.debounce)
         end
         t.debounce = vim.fn.timer_start(db, function()
-          local t2 = timers[bufnr]
-          if not t2 then
+          if timers[bufnr] ~= t then
             return
           end
-          t2.debounce = nil
+          t.debounce = nil
           do_checktime()
+          if timers[bufnr] ~= t then
+            return
+          end
           -- E1：一次 checktime 可能赶在 OS flush/mtime 更新之前而漏检；
           --     安排一次 follow-up 补检，让「写一次后停顿」也能收敛。
-          if t2.followup then
-            pcall(vim.fn.timer_stop, t2.followup)
+          if t.followup then
+            pcall(vim.fn.timer_stop, t.followup)
           end
-          t2.followup = vim.fn.timer_start(grace, function()
-            local t3 = timers[bufnr]
-            if not t3 then
+          t.followup = vim.fn.timer_start(grace, function()
+            if timers[bufnr] ~= t then
               return
             end
-            t3.followup = nil
+            t.followup = nil
             do_checktime()
           end)
         end)
       end,
     })
-    if not ok then
+    if not ok or not result then
       vim.notify(
-        ("agent-buffer: failed to attach refresh on_lines to buffer %d: %s"):format(bufnr, tostring(err)),
+        ("agent-buffer: failed to attach refresh on_lines to buffer %d: %s")
+          :format(bufnr, ok and "buffer is not loaded" or tostring(result)),
         vim.log.levels.WARN
       )
     end
@@ -118,16 +120,12 @@ function M.enable(bufnr, opts)
   enable_focus_events()
 end
 
----禁用（Buffer 退出/被删除/wipe 时）。停止该 Buffer 的防抖/补检定时器并 detach。
+---禁用（Buffer 退出/被删除/wipe 时）。停止定时器；仍加载的 Buffer 在下次回调时解除监听。
 ---@param bufnr integer
 function M.disable(bufnr)
   if attached[bufnr] then
     attached[bufnr] = nil
     stop_timers(bufnr)
-    -- Buffer 可能已被删除/wipe（E4：bdelete!/bwipeout!），此时无需 detach。
-    if vim.api.nvim_buf_is_valid(bufnr) then
-      pcall(vim.api.nvim_buf_detach, bufnr)
-    end
   end
 end
 

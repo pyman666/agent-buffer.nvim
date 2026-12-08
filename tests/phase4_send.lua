@@ -61,13 +61,35 @@ ok(ab.send("x", { bufnr = agent }) == false, "send() to exited agent returns fal
 vim.api.nvim_set_current_buf(normal)
 ok(ab.send_line() == false, "send_line() with no running agent returns false")
 
--- 7) send_visual：普通 Buffer 选中后发送
+-- 7) Exercise the actual Visual mapping and the selected text, not just the return value.
 local ab2 = ab.open("long")
 vim.api.nvim_set_current_buf(normal)
-vim.api.nvim_buf_set_lines(normal, 0, -1, false, { "sel line 1", "sel line 2", "sel line 3" })
-vim.api.nvim_win_set_cursor(0, { 1, 0 })
-vim.cmd("normal! V2j") -- visual select 3 lines
-ok(ab.send_visual() == true, "send_visual() sends selection to running agent, returns true")
+local wide = vim.fn.nr2char(0x4E2D)
+vim.api.nvim_buf_set_lines(normal, 0, -1, false, { "a" .. wide .. "cdef", "ghijkl", "mnopqr" })
+vim.cmd.runtime("plugin/agent-buffer.lua")
+vim.keymap.set("x", "Q", "<Plug>(AgentBufferSendVisual)", { buffer = normal })
+
+local original_send = ab.send
+local sent, target
+ab.send = function(text, opts)
+  sent, target = text, opts.bufnr
+  return true
+end
+local function select_and_send(keys)
+  sent, target = nil, nil
+  vim.api.nvim_feedkeys(vim.keycode(keys .. "Q"), "xt", false)
+  return sent
+end
+ok(select_and_send("gg0vl") == "a" .. wide and target == ab2,
+  "Visual mapping sends the current inclusive multibyte selection to the live agent")
+ok(select_and_send("<Esc>2G02lvhh") == "ghi", "reversed selection does not reuse stale marks")
+ok(select_and_send("<Esc>2G0Vj") == "ghijkl\nmnopqr", "linewise selection sends complete lines")
+vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "xt", false)
+sent = nil
+ok(ab.send_visual() and sent == "ghijkl\nmnopqr", "send_visual uses the last selection outside Visual mode")
+ok(select_and_send("2G0<C-v>jl") == "gh\nmn", "blockwise selection sends only selected columns")
+vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "xt", false)
+ab.send = original_send
 
 if #failures == 0 then
   print(("Phase 4 send: ALL %d PASSED"):format(passed))

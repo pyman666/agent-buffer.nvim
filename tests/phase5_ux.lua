@@ -65,6 +65,36 @@ local buf4 = ab.open("s")
 ok(vim.api.nvim_buf_is_valid(buf4), "auto_insert: buffer valid after open")
 ok(vim.b[buf4].agent_buffer and vim.b[buf4].agent_buffer.status == "running", "auto_insert: agent running")
 
+-- A failed launch must leave the original editor layout and buffers intact.
+local missing = vim.fn.tempname()
+ab.setup({ profiles = { bad_cmd = { cmd = { missing } }, bad_cwd = { cmd = long_cmd, cwd = missing } } })
+vim.api.nvim_set_current_buf(filebuf)
+local original_win = vim.api.nvim_get_current_win()
+local wins, tabs = #vim.api.nvim_list_wins(), #vim.api.nvim_list_tabpages()
+local buffers = vim.api.nvim_list_bufs()
+local original_notify = vim.notify
+local notice
+vim.notify = function(msg, level)
+  notice = { msg, level }
+end
+for _, case in ipairs({
+  { "bad_cmd", {}, "current window" },
+  { "bad_cmd", { vertical = true }, "split" },
+  { "bad_cwd", { tab = 0 }, "tab" },
+}) do
+  local profile, smods, where = unpack(case)
+  notice = nil
+  local called, result = pcall(ab.open, profile, { smods = smods })
+  ok(called and result == nil and notice and notice[2] == vim.log.levels.ERROR
+      and notice[1]:find(profile, 1, true) and notice[1]:find("E475", 1, true),
+    "failed launch in " .. where .. " returns nil and reports the Neovim error")
+  ok(vim.api.nvim_get_current_win() == original_win and vim.api.nvim_get_current_buf() == filebuf
+      and #vim.api.nvim_list_wins() == wins and #vim.api.nvim_list_tabpages() == tabs
+      and vim.deep_equal(vim.api.nvim_list_bufs(), buffers),
+    "failed launch in " .. where .. " restores the previous window and leaves no new buffers")
+end
+vim.notify = original_notify
+
 if #failures == 0 then
   print(("Phase 5 UX: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")
