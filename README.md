@@ -213,11 +213,11 @@ Two separate things are going on, and they may have different causes:
 
 - In this plugin the Agent buffer opens in **Terminal Mode**, where mouse events can be passed to the
   Agent. But `map_esc = true` (default) maps `<Esc>` to leave to **Normal Mode** — and in Normal Mode the
-  wheel is handled by Neovim, no longer passed to the Agent as terminal mouse input. This may explain the
-  wheel appearing to "stop working," but it does not by itself explain why `gg`/`k` can't reach older
-  output. Both need hands-on testing.
-- **Possible mitigation (unverified)** — stay in Terminal Mode (don't press `<Esc>`; keep `i`) and try the
-  wheel; this only scrolls the Agent's own history if that Agent implements it.
+  wheel is handled by Neovim, no longer passed to the Agent as terminal mouse input. **Confirmed by
+  testing:** staying in Terminal Mode and using the wheel does scroll the Agent's earlier history, so the
+  wheel "stopping" is caused by dropping to Normal Mode.
+- **Mitigation (verified)** — stay in Terminal Mode (don't press `<Esc>`; keep `i`) and use the wheel to
+  scroll the Agent's own history.
 - **codex users**: pass `--no-alt-screen` (e.g. profile `{ "codex", "--no-alt-screen" }`) — codex then runs
   inline and preserves terminal scrollback.
 

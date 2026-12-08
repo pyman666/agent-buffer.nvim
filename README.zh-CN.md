@@ -203,10 +203,9 @@ statusline、bufferline 等插件可基于这些自行集成。
 
 - 本插件的 Agent Buffer 打开时处于 **Terminal Mode**，此时鼠标事件可以交给 Agent。但 `map_esc = true`
   （默认）把 `<Esc>` 映射为退出到 **Normal Mode**——Normal 模式下滚轮由 Neovim 处理，不再作为终端鼠标
-  输入交给 Agent。这或许能解释「滚轮像失效了」，但**不能单独解释** `gg`/`k` 为何翻不到更早输出。两点都
-  需实测。
-- **可能的缓解（待验证）**——留在 Terminal Mode（别按 `<Esc>`，保持 `i`）并试用滚轮；只有该 Agent 实现
-  了对应的历史视图时，这才会滚动 Agent 自己的历史。
+  输入交给 Agent。**已实测确认**：留在 Terminal Mode 用滚轮能翻到 Agent 更早的历史，所以「滚轮失效」
+  是退到 Normal 模式所致。
+- **缓解（已验证）**——留在 Terminal Mode（别按 `<Esc>`，保持 `i`），用滚轮滚动 Agent 自己的历史。
 - **codex 用户**：给 profile 加 `--no-alt-screen`（如 `{ "codex", "--no-alt-screen" }`），codex 会以
   inline 模式运行并保留终端 scrollback。
 
