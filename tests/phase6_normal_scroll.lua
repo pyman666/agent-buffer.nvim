@@ -45,6 +45,8 @@ ok(ab.wheel_sequence("up", 1, 1, 3, "page") == "\27[5~\27[5~\27[5~", "wheel_sequ
 -- 1b) wheel_sequence：arrow 模式（上 CSI A / 下 CSI B）
 ok(ab.wheel_sequence("up", 1, 1, 1, "arrow") == "\27[A", "wheel_sequence arrow up single")
 ok(ab.wheel_sequence("down", 1, 1, 1, "arrow") == "\27[B", "wheel_sequence arrow down single")
+ok(ab.wheel_sequence("up", 1, 1, 1, "opencode_line") == "\27\25", "wheel_sequence OpenCode line up")
+ok(ab.wheel_sequence("down", 1, 1, 1, "opencode_line") == "\27\5", "wheel_sequence OpenCode line down")
 
 -- 1c) wheel_sequence：X10 编码（CSI M + button+32 + col+32 + row+32）
 --     滚轮上 b=64 -> 字节 96；下 b=65 -> 97；col/row=1 -> 字节 33
@@ -83,9 +85,80 @@ end
 ok(has_mapping(agent, "<ScrollWheelUp>"), "normal_scroll=true: <ScrollWheelUp> mapped on agent buffer")
 ok(has_mapping(agent, "<ScrollWheelDown>"), "normal_scroll=true: <ScrollWheelDown> mapped on agent buffer")
 
--- normal_scroll_keys=true（默认）：j/k 劫持成翻 Agent 历史
+-- normal_scroll_keys=true（默认）：j/k 在 buffer 边界存在映射
 ok(has_mapping(agent, "k"), "normal_scroll_keys=true: k mapped on agent buffer")
 ok(has_mapping(agent, "j"), "normal_scroll_keys=true: j mapped on agent buffer")
+
+-- j/k move linewise in the buffer, forwarding only movement beyond its boundaries.
+local function mapping_callback(bufnr, lhs)
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+    if mapping.lhs == lhs then
+      return mapping.callback
+    end
+  end
+end
+local k_callback = mapping_callback(agent, "k")
+local j_callback = mapping_callback(agent, "j")
+ok(type(k_callback) == "function", "normal_scroll_keys: k callback available")
+ok(type(j_callback) == "function", "normal_scroll_keys: j callback available")
+if type(k_callback) == "function" and type(j_callback) == "function" then
+  local test_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false, { "one", "two", "three" })
+  vim.api.nvim_set_current_buf(test_buf)
+  vim.keymap.set("n", "k", k_callback, { buffer = test_buf })
+  vim.keymap.set("n", "j", j_callback, { buffer = test_buf })
+
+  local scroll_calls = {}
+  local original_scroll = ab.scroll
+  ab.scroll = function(dir, opts)
+    table.insert(scroll_calls, { dir = dir, count = opts.count, send = opts.send })
+    return true
+  end
+  local function feed(keys)
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys, true, false, true), "xt", false)
+  end
+
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  feed("k")
+  ok(vim.api.nvim_win_get_cursor(0)[1] == 1 and #scroll_calls == 0,
+    "k moves one line natively before buffer start")
+  feed("k")
+  ok(vim.api.nvim_win_get_cursor(0)[1] == 1
+      and #scroll_calls == 1 and scroll_calls[1].dir == "up" and scroll_calls[1].count == 1,
+    "k forwards one scroll at buffer start")
+
+  scroll_calls = {}
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  feed("3k")
+  ok(vim.api.nvim_win_get_cursor(0)[1] == 1
+      and #scroll_calls == 1 and scroll_calls[1].dir == "up" and scroll_calls[1].count == 2,
+    "counted k moves to start then forwards remaining scrolls")
+
+  scroll_calls = {}
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  feed("2j")
+  ok(vim.api.nvim_win_get_cursor(0)[1] == 3 and #scroll_calls == 0,
+    "counted j moves linewise within buffer")
+  feed("j")
+  ok(vim.api.nvim_win_get_cursor(0)[1] == 3
+      and #scroll_calls == 1 and scroll_calls[1].dir == "down" and scroll_calls[1].count == 1,
+    "j forwards one scroll at buffer end")
+
+  scroll_calls = {}
+  local agent_state = require("agent-buffer.state")
+  local original_profile = agent_state.get(agent).profile
+  agent_state.set(agent, { profile = "opencode" })
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  feed("k")
+  local edge_call = scroll_calls[1]
+  ok(#scroll_calls == 1 and edge_call.send == "opencode_line",
+    "OpenCode edge keys use its single-line scroll binding")
+  agent_state.set(agent, { profile = original_profile })
+
+  ab.scroll = original_scroll
+  vim.api.nvim_set_current_buf(agent)
+  vim.api.nvim_buf_delete(test_buf, { force = true })
+end
 
 -- 4) normal_scroll=false：映射不存在
 --    注意：M.open 会复用同 profile 的存活 Buffer（已带映射），所以先 kill 掉第一个 Agent，
@@ -102,6 +175,7 @@ ab.setup({
 local agent2 = ab.open("long")
 ok(not has_mapping(agent2, "<ScrollWheelUp>"), "normal_scroll=false: <ScrollWheelUp> NOT mapped")
 ok(not has_mapping(agent2, "<ScrollWheelDown>"), "normal_scroll=false: <ScrollWheelDown> NOT mapped")
+ok(has_mapping(agent2, "k"), "normal_scroll=false does not disable normal_scroll_keys")
 -- 但 scroll() 仍可手动调用（映射只是便利层）
 ok(ab.scroll("up", { bufnr = agent2 }) == true, "normal_scroll=false: scroll() still works manually")
 

@@ -210,6 +210,9 @@ statusline、bufferline 等插件可基于这些自行集成。
 - **修复——`normal_scroll = true`（默认）**：Normal 模式下插件把 `<ScrollWheelUp>` /
   `<ScrollWheelDown>` 转发给 Agent（用 `chansend` 发 SGR 鼠标滚轮序列），滚轮就能滚动 Agent 自己的
   历史，无需切回 Terminal Mode。设为 `false` 可关闭。
+- **`normal_scroll_keys = true`（默认）**：`j` / `k` 在终端 buffer 内仍逐行移动；到 buffer 首尾后才转发
+  给 Agent。OpenCode 自动使用单行滚动快捷键；其他 Agent 使用 `normal_scroll_send`。可用
+  `normal_scroll_keys_send` 覆盖，或将 `normal_scroll_keys` 设为 `false` 恢复原生 `j` / `k`。
 - **也有效**：留在 Terminal Mode（别按 `<Esc>`，保持 `i`）用滚轮——那里 Neovim 原生就会把鼠标事件
   透传给 Agent。
 - **codex 用户**：给 profile 加 `--no-alt-screen`（如 `{ "codex", "--no-alt-screen" }`），codex 会以

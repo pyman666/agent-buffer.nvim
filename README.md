@@ -221,6 +221,10 @@ Two separate things are going on, and they may have different causes:
 - **Fix — `normal_scroll = true` (default)**: in Normal Mode the plugin forwards `<ScrollWheelUp>` /
   `<ScrollWheelDown>` to the Agent (as SGR mouse-wheel sequences via `chansend`), so the wheel scrolls the
   Agent's own history without leaving Normal Mode. Set it to `false` to disable.
+- **`normal_scroll_keys = true` (default)**: `j` / `k` still move line by line in the terminal buffer;
+  at the buffer's start/end, further movement is forwarded to the Agent. OpenCode uses its one-line
+  scroll bindings automatically; other Agents use `normal_scroll_send`. Set `normal_scroll_keys_send`
+  to override or `normal_scroll_keys = false` to keep native `j` / `k` behavior everywhere.
 - **Also works**: stay in Terminal Mode (don't press `<Esc>`; keep `i`) and use the wheel — Neovim passes
   mouse events through there natively.
 - **codex users**: pass `--no-alt-screen` (e.g. profile `{ "codex", "--no-alt-screen" }`) — codex then runs

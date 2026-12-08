@@ -186,56 +186,77 @@ end
 -- 这里把 Normal 模式的 <ScrollWheelUp>/<ScrollWheelDown> 转成 SGR 鼠标滚轮序列，
 -- 用 chansend 发给 Agent，让 Agent 滚自己的历史视图。仅作用于 Agent Buffer。
 local function wire_normal_scroll(bufnr)
-  if not config.options.normal_scroll then
+  if not config.options.normal_scroll and not config.options.normal_scroll_keys then
     return
   end
-  local function scroll(dir)
-    -- 滚轮事件的坐标要用「屏幕/窗口格子」位置，不是 buffer 文本位置（终端格子才对得上 Agent 的网格）。
-    -- getmousepos() 的 screencol/screenrow 是屏幕绝对格子；wincol/winrow 是窗口内格子。
-    -- Agent 的可滚动区域在它自己的窗口内，用窗口内格子更贴切；取不到再退回屏幕格子、最后退回 1。
+  local function mouse_position()
     local pos = vim.fn.getmousepos()
     local col, row = 1, 1
     if type(pos) == "table" then
       col = math.max(1, tonumber(pos.wincol) or tonumber(pos.screencol) or 1)
       row = math.max(1, tonumber(pos.winrow) or tonumber(pos.screenrow) or 1)
     end
-    M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = vim.v.count1 })
+    return col, row
   end
-  vim.keymap.set("n", "<ScrollWheelUp>", function() scroll("up") end, {
-    buffer = bufnr,
-    silent = true,
-    desc = "agent-buffer: scroll agent history up (forward wheel)",
-  })
-  vim.keymap.set("n", "<ScrollWheelDown>", function() scroll("down") end, {
-    buffer = bufnr,
-    silent = true,
-    desc = "agent-buffer: scroll agent history down (forward wheel)",
-  })
 
-  -- j/k 劫持成「翻 Agent 历史」：按住靠 key-repeat 连发，count 一次翻多页。
-  -- 走和滚轮同一套字节（normal_scroll_send），既然滚轮好使，j/k 也应好使。
-  if config.options.normal_scroll_keys then
-    local function keysend(dir)
-      -- 键盘滚动键（page/arrow）不需要坐标；鼠标序列用窗口内格子。
-      local col, row = 1, 1
-      if config.options.normal_scroll_send == "sgr" or config.options.normal_scroll_send == "x10" then
-        local pos = vim.fn.getmousepos()
-        if type(pos) == "table" then
-          col = math.max(1, tonumber(pos.wincol) or tonumber(pos.screencol) or 1)
-          row = math.max(1, tonumber(pos.winrow) or tonumber(pos.screenrow) or 1)
-        end
-      end
+  if config.options.normal_scroll then
+    local function scroll(dir)
+      -- 终端鼠标坐标使用窗口内格子；取不到时退回屏幕坐标，最后退回 1。
+      local col, row = mouse_position()
       M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = vim.v.count1 })
     end
-    vim.keymap.set("n", "k", function() keysend("up") end, {
+    vim.keymap.set("n", "<ScrollWheelUp>", function() scroll("up") end, {
       buffer = bufnr,
       silent = true,
-      desc = "agent-buffer: scroll agent history up",
+      desc = "agent-buffer: scroll agent history up (forward wheel)",
     })
-    vim.keymap.set("n", "j", function() keysend("down") end, {
+    vim.keymap.set("n", "<ScrollWheelDown>", function() scroll("down") end, {
       buffer = bufnr,
       silent = true,
-      desc = "agent-buffer: scroll agent history down",
+      desc = "agent-buffer: scroll agent history down (forward wheel)",
+    })
+  end
+
+  -- Keep j/k's normal linewise movement; only forward excess movement at the
+  -- buffer boundary so holding a key continues scrolling the Agent's own view.
+  if config.options.normal_scroll_keys then
+    local function keysend(dir, key)
+      local count = vim.v.count1
+      local line = vim.api.nvim_win_get_cursor(0)[1]
+      local line_count = vim.api.nvim_buf_line_count(0)
+      local available = dir == "up" and (line - 1) or (line_count - line)
+      local move_count = math.min(count, math.max(0, available))
+      if move_count > 0 then
+        vim.cmd("normal! " .. move_count .. key)
+      end
+
+      local scroll_count = count - move_count
+      if scroll_count == 0 then
+        return
+      end
+
+      local send = config.options.normal_scroll_keys_send
+      if send == "auto" then
+        local meta = state.get(bufnr)
+        send = meta and meta.profile == "opencode" and "opencode_line" or nil
+      end
+      -- Page/arrow input needs no coordinates; mouse protocols use the Agent window grid.
+      local col, row = 1, 1
+      local coordinate_send = send or config.options.normal_scroll_send
+      if coordinate_send == "sgr" or coordinate_send == "x10" then
+        col, row = mouse_position()
+      end
+      M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = scroll_count, send = send })
+    end
+    vim.keymap.set("n", "k", function() keysend("up", "k") end, {
+      buffer = bufnr,
+      silent = true,
+      desc = "agent-buffer: move up; forward at buffer start",
+    })
+    vim.keymap.set("n", "j", function() keysend("down", "j") end, {
+      buffer = bufnr,
+      silent = true,
+      desc = "agent-buffer: move down; forward at buffer end",
     })
   end
 end
@@ -359,6 +380,7 @@ end
 ---  "x10"  = X10 鼠标 `CSI M` + `(b+32)(x+32)(y+32)`（需 Agent 开 ?1000h）。
 ---  "page" = PageUp `CSI 5~` / PageDown `CSI 6~`。
 ---  "arrow"= 上 `CSI A` / 下 `CSI B`。
+---  "opencode_line" = OpenCode 默认单行滚动键 Ctrl+Alt+Y / Ctrl+Alt+E。
 ---@param dir "up"|"down"
 ---@param col integer 1-based 列（鼠标模式用）
 ---@param row integer 1-based 行（鼠标模式用）
@@ -379,6 +401,9 @@ function M.wheel_sequence(dir, col, row, count, send)
     one = string.format("\27[M%c%c%c", button + 32, col + 32, row + 32)
   elseif send == "arrow" then
     one = (dir == "up") and "\27[A" or "\27[B"
+  elseif send == "opencode_line" then
+    -- OpenCode's default Ctrl+Alt+Y/E bindings arrive as ESC + Ctrl+Y/E.
+    one = (dir == "up") and "\27\25" or "\27\5"
   else
     -- page（默认）：PageUp / PageDown
     one = (dir == "up") and "\27[5~" or "\27[6~"
