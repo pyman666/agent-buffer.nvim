@@ -326,36 +326,42 @@ function M.send(text, opts)
   return true
 end
 
----构造鼠标滚轮转义序列（E7：Normal 模式下转发滚轮给 Agent）。
----支持两种编码（不同 Agent 开的鼠标模式不同，认的序列也不同）：
----  "sgr" = SGR 增强：`CSI < b ; x ; y M`，滚轮上 b=64、下 b=65，x/y 为 1-based 列/行。需 Agent 开 ?1006h。
----  "x10" = 老式 X10：`CSI M` + 3 个字节 `(b+32) (x+32) (y+32)`，滚轮上 b=64、下 b=65。需 Agent 开 ?1000h。
+---构造「滚动」转义序列（E7：Normal 模式下转发给 Agent，让 Agent 滚自己的历史）。
+---opencode/pi 实测对鼠标序列（sgr/x10）都无反应，故也支持键盘滚动键（page/arrow）：
+---  "sgr"  = SGR 鼠标滚轮 `CSI < 64/65 ; x ; y M`（需 Agent 开 ?1006h）。
+---  "x10"  = X10 鼠标 `CSI M` + `(b+32)(x+32)(y+32)`（需 Agent 开 ?1000h）。
+---  "page" = PageUp `CSI 5~` / PageDown `CSI 6~`。
+---  "arrow"= 上 `CSI A` / 下 `CSI B`。
 ---@param dir "up"|"down"
----@param col integer 1-based 列
----@param row integer 1-based 行
----@param count integer 重复次数（滚轮格数）
----@param encoding? "sgr"|"x10" 缺省用 config.options.normal_scroll_encoding
+---@param col integer 1-based 列（鼠标模式用）
+---@param row integer 1-based 行（鼠标模式用）
+---@param count integer 重复次数
+---@param send? string 缺省用 config.options.normal_scroll_send
 ---@return string
-function M.wheel_sequence(dir, col, row, count, encoding)
-  local button = (dir == "up") and 64 or 65
+function M.wheel_sequence(dir, col, row, count, send)
   col = math.max(1, math.floor(tonumber(col) or 1))
   row = math.max(1, math.floor(tonumber(row) or 1))
   count = math.max(1, math.floor(tonumber(count) or 1))
-  encoding = encoding or config.options.normal_scroll_encoding
+  send = send or config.options.normal_scroll_send
   local one
-  if encoding == "x10" then
-    -- X10：CSI M + button+32 + col+32 + row+32（字节值，滚轮无 release）
-    one = string.format("\27[M%c%c%c", button + 32, col + 32, row + 32)
-  else
-    -- SGR（默认）
+  if send == "sgr" then
+    local button = (dir == "up") and 64 or 65
     one = string.format("\27[<%d;%d;%dM", button, col, row)
+  elseif send == "x10" then
+    local button = (dir == "up") and 64 or 65
+    one = string.format("\27[M%c%c%c", button + 32, col + 32, row + 32)
+  elseif send == "arrow" then
+    one = (dir == "up") and "\27[A" or "\27[B"
+  else
+    -- page（默认）：PageUp / PageDown
+    one = (dir == "up") and "\27[5~" or "\27[6~"
   end
   return one:rep(count)
 end
 
 ---把滚轮事件转发给 Agent（Normal 模式下让 Agent 滚自己的历史，E7）。
 ---@param dir "up"|"down"
----@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer, encoding?: "sgr"|"x10" }
+---@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer, send?: string }
 ---@return boolean
 function M.scroll(dir, opts)
   opts = opts or {}
@@ -376,7 +382,7 @@ function M.scroll(dir, opts)
   local col = opts.col or 1
   local row = opts.row or 1
   local count = opts.count or 1
-  local data = M.wheel_sequence(dir, col, row, count, opts.encoding)
+  local data = M.wheel_sequence(dir, col, row, count, opts.send)
   vim.fn.chansend(meta.job_id, data)
   return true
 end

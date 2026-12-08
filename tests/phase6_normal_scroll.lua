@@ -27,21 +27,30 @@ local long_cmd = is_win and { "cmd.exe", "/c", "for /l %i in (1,1,60) do @echo t
 
 local ab = require("agent-buffer")
 
--- 1) wheel_sequence：SGR 序列构造
+-- 1) wheel_sequence：SGR 序列构造（显式 send="sgr"）
 --    滚轮上 b=64，滚轮下 b=65；格式 CSI < b ; col ; row M
-ok(ab.wheel_sequence("up", 1, 1, 1) == "\27[<64;1;1M", "wheel_sequence up single")
-ok(ab.wheel_sequence("down", 1, 1, 1) == "\27[<65;1;1M", "wheel_sequence down single")
-ok(ab.wheel_sequence("up", 10, 5, 3) == "\27[<64;10;5M\27[<64;10;5M\27[<64;10;5M",
-  "wheel_sequence repeats count times")
+ok(ab.wheel_sequence("up", 1, 1, 1, "sgr") == "\27[<64;1;1M", "wheel_sequence sgr up single")
+ok(ab.wheel_sequence("down", 1, 1, 1, "sgr") == "\27[<65;1;1M", "wheel_sequence sgr down single")
+ok(ab.wheel_sequence("up", 10, 5, 3, "sgr") == "\27[<64;10;5M\27[<64;10;5M\27[<64;10;5M",
+  "wheel_sequence sgr repeats count times")
 -- clamp：col/row 至少 1；count 至少 1
-ok(ab.wheel_sequence("up", 0, 0, 0) == "\27[<64;1;1M", "wheel_sequence clamps col/row/count to >=1")
-ok(ab.wheel_sequence("up", nil, nil, nil) == "\27[<64;1;1M", "wheel_sequence defaults col/row/count")
+ok(ab.wheel_sequence("up", 0, 0, 0, "sgr") == "\27[<64;1;1M", "wheel_sequence sgr clamps col/row/count to >=1")
+ok(ab.wheel_sequence("up", nil, nil, nil, "sgr") == "\27[<64;1;1M", "wheel_sequence sgr defaults col/row/count")
 
--- 1b) wheel_sequence：X10 编码（CSI M + button+32 + col+32 + row+32）
+-- 1a) wheel_sequence：page 模式（PageUp CSI 5~ / PageDown CSI 6~）
+ok(ab.wheel_sequence("up", 1, 1, 1, "page") == "\27[5~", "wheel_sequence page up single")
+ok(ab.wheel_sequence("down", 1, 1, 1, "page") == "\27[6~", "wheel_sequence page down single")
+ok(ab.wheel_sequence("up", 1, 1, 3, "page") == "\27[5~\27[5~\27[5~", "wheel_sequence page repeats count times")
+
+-- 1b) wheel_sequence：arrow 模式（上 CSI A / 下 CSI B）
+ok(ab.wheel_sequence("up", 1, 1, 1, "arrow") == "\27[A", "wheel_sequence arrow up single")
+ok(ab.wheel_sequence("down", 1, 1, 1, "arrow") == "\27[B", "wheel_sequence arrow down single")
+
+-- 1c) wheel_sequence：X10 编码（CSI M + button+32 + col+32 + row+32）
 --     滚轮上 b=64 -> 字节 96；下 b=65 -> 97；col/row=1 -> 字节 33
 ok(ab.wheel_sequence("up", 1, 1, 1, "x10") == "\27[M`!!", "wheel_sequence x10 up single")
 ok(ab.wheel_sequence("down", 1, 1, 1, "x10") == "\27[Ma!!", "wheel_sequence x10 down single")
--- x10 col=2,row=3：col+32=34('\"'), row+32=35('#')
+-- x10 col=2,row=3：col+32=34, row+32=35
 ok(ab.wheel_sequence("up", 2, 3, 1, "x10") == "\27[M`\"#", "wheel_sequence x10 coords offset by 32")
 
 -- 2) scroll() 契约：非 Agent Buffer 返回 false
