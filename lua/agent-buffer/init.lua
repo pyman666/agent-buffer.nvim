@@ -49,6 +49,30 @@ local function wire_window_options()
     end,
     desc = "Keep agent terminal cursor visible without changing other buffers",
   })
+  -- 切 buffer（如 bufferline 的 H/L）把 Agent 重新显示到某窗口时，Neovim 会恢复该窗口对此 buffer
+  -- 的旧光标/视图；终端尺寸若期间变化（如 bufferline 出现使窗口变矮），视图会停在顶部、光标卡在旧位置、
+  -- 并横向偏移。这里统一贴到终端底部（同 Terminal 的 tail 视图），输入框始终可见。
+  -- 只挂 BufWinEnter：单纯在窗口间切换（<C-w>）不触发，Normal 模式下的阅读位置不受影响。
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    callback = function(ev)
+      if not state.get(ev.buf) then
+        return
+      end
+      vim.schedule(function()
+        local win = vim.api.nvim_get_current_win()
+        if vim.api.nvim_win_get_buf(win) ~= ev.buf or vim.api.nvim_get_mode().mode == "t" then
+          return
+        end
+        vim.api.nvim_win_call(win, function()
+          vim.api.nvim_win_set_cursor(win, { vim.api.nvim_buf_line_count(ev.buf), 0 })
+          vim.cmd("normal! zb")
+          vim.fn.winrestview({ leftcol = 0 })
+        end)
+      end)
+    end,
+    desc = "Show the live bottom of an agent terminal when it is displayed again",
+  })
 end
 
 local function notify(msg, level)

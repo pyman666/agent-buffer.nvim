@@ -89,6 +89,20 @@ vim.api.nvim_set_current_win(source_win)
 vim.api.nvim_win_set_buf(source_win, normal_buf)
 ok(vim.wo.sidescrolloff == 8, "original normal window keeps its sidescrolloff")
 
+-- Switching back into an agent buffer (e.g. bufferline H) shows its live bottom, not a stale view.
+vim.api.nvim_set_current_buf(scroll_agent)
+vim.wait(3000, function() return vim.api.nvim_buf_line_count(scroll_agent) > vim.api.nvim_win_get_height(0) + 5 end, 50)
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+vim.cmd("normal! zt")
+vim.api.nvim_set_current_buf(normal_buf)
+vim.api.nvim_set_current_buf(scroll_agent)
+vim.wait(200, function() return false end, 20)
+local last = vim.api.nvim_buf_line_count(scroll_agent)
+local view = vim.fn.winsaveview()
+ok(view.lnum == last and view.col == 0 and view.leftcol == 0
+    and view.topline == math.max(1, last - vim.api.nvim_win_get_height(0) + 1),
+  ("re-displayed agent buffer jumps to its bottom (lnum %d/%d top %d left %d)"):format(view.lnum, last, view.topline, view.leftcol))
+
 -- A failed launch must leave the original editor layout and buffers intact.
 local missing = vim.fn.tempname()
 ab.setup({ profiles = { bad_cmd = { cmd = { missing } }, bad_cwd = { cmd = long_cmd, cwd = missing } } })
