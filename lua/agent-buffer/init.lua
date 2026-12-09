@@ -6,33 +6,40 @@ local M = {}
 
 local cleanup_wired = false
 local window_options_wired = false
-local saved_sidescrolloff_var = "agent_buffer_saved_sidescrolloff"
 
-local function sync_sidescrolloff(win, baseline)
+-- Agent 窗口的 sidescrolloff 固定为 0：TUI 常把终端光标停在最右列，Normal 模式下非零
+-- sidescrolloff（如 LazyVim 默认 8）会把画面左推。窗口原值存在 w: 变量里，换回普通 Buffer 时恢复。
+-- Terminal Mode 自身会临时强制 0、离开时再恢复窗口值，所以 TermEnter/TermLeave 也要同步。
+local SAVED_SISO = "agent_buffer_saved_sidescrolloff"
+
+local function saved_sidescrolloff(win)
+  local ok, value = pcall(vim.api.nvim_win_get_var, win, SAVED_SISO)
+  return ok and value or nil
+end
+
+-- 在 Agent Buffer 显示进 win 之前调用：记下窗口原值（已记过则保留）。
+local function remember_sidescrolloff(win)
+  if saved_sidescrolloff(win) == nil then
+    vim.api.nvim_win_set_var(win, SAVED_SISO, vim.wo[win].sidescrolloff)
+  end
+end
+
+local function sync_sidescrolloff(win)
   if not vim.api.nvim_win_is_valid(win) then
     return
   end
-  local is_agent = state.get(vim.api.nvim_win_get_buf(win)) ~= nil
-  local has_saved, saved = pcall(vim.api.nvim_win_get_var, win, saved_sidescrolloff_var)
-  if is_agent then
-    if not has_saved then
-      local value = baseline
-      if value == nil then
-        value = vim.wo[win].sidescrolloff
-        local previous = vim.fn.win_getid(vim.fn.winnr("#"))
-        if previous ~= 0 and previous ~= win then
-          local ok, inherited = pcall(vim.api.nvim_win_get_var, previous, saved_sidescrolloff_var)
-          if ok and value == 0 then
-            value = inherited
-          end
-        end
-      end
-      vim.api.nvim_win_set_var(win, saved_sidescrolloff_var, value)
+  local saved = saved_sidescrolloff(win)
+  if state.get(vim.api.nvim_win_get_buf(win)) then
+    if saved == nil then
+      -- 从 Agent 窗口 :split 出的新窗口会继承 0；原值取自来源窗口记下的值。
+      local from = vim.fn.win_getid(vim.fn.winnr("#"))
+      saved = (from ~= 0 and from ~= win and saved_sidescrolloff(from)) or vim.wo[win].sidescrolloff
+      vim.api.nvim_win_set_var(win, SAVED_SISO, saved)
     end
     vim.wo[win].sidescrolloff = 0
-  elseif has_saved then
+  elseif saved ~= nil then
     vim.wo[win].sidescrolloff = saved
-    pcall(vim.api.nvim_win_del_var, win, saved_sidescrolloff_var)
+    vim.api.nvim_win_del_var(win, SAVED_SISO)
   end
 end
 
@@ -50,9 +57,9 @@ local function wire_window_options()
     desc = "Keep agent terminal cursor visible without changing other buffers",
   })
   -- 切 buffer（如 bufferline 的 H/L）把 Agent 重新显示到某窗口时，Neovim 会恢复该窗口对此 buffer
-  -- 的旧光标/视图；终端尺寸若期间变化（如 bufferline 出现使窗口变矮），视图会停在顶部、光标卡在旧位置、
-  -- 并横向偏移。这里统一贴到终端底部（同 Terminal 的 tail 视图），输入框始终可见。
-  -- 只挂 BufWinEnter：单纯在窗口间切换（<C-w>）不触发，Normal 模式下的阅读位置不受影响。
+  -- 的旧光标/视图；终端尺寸若期间变化，视图会停在顶部、光标卡在旧位置、并横向偏移。
+  -- 这里统一贴到终端底部（同 Terminal 的 tail 视图）。只挂 BufWinEnter：单纯在窗口间切换不触发，
+  -- Normal 模式下的阅读位置不受影响。
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,
     callback = function(ev)
@@ -250,16 +257,6 @@ local function open_window_for(smods)
   return nil
 end
 
--- 在 Agent Buffer 上做 buffer-local 的 Terminal Mode <Esc> 映射（herdr 风格：一键切回 Normal）。
--- buffer-local：只作用于 Agent Buffer，不影响其他终端或普通 Buffer。
--- 在 Agent Buffer 的 Terminal Mode 上把 <Esc> 映射为退出到 Normal。按 profile 智能分流（E8），
--- 判定为「Agent 正处于弹窗/菜单（不能输入）」时把 Esc 原样发给 Agent 关闭它：
---   input_marker（输入框左边框字符，如 "┃"）：光标行、光标左侧没有该字符 => 弹窗。
---     适用于把真实光标放在输入框里的 Agent（opencode/copilot）。
---   dialog_hint（纯文本，如 "Esc to close"）：屏幕底部几行出现该提示 => 弹窗。
---     适用于隐藏真实光标、光标位置不可信的 Agent（claude）。
---   dialog_pattern（Lua pattern）：可见区域文本（行间以 "\n" 连接、首尾补 "\n"）匹配 => 弹窗。
---     适用于弹窗既无 Esc 提示、光标也不可信的 Agent（pi：搜索行是上下空行夹着的 "> ..."）。
 local function as_list(v)
   if type(v) == "string" then
     return { v }
@@ -323,6 +320,12 @@ local function bottom_has_hint(hints)
   return false
 end
 
+-- Terminal Mode 的 buffer-local <Esc>：默认一键回 Normal（herdr 风格）。profile 配了以下任一判据时
+-- 智能分流（E8）——判定 Agent 正处于弹窗/菜单（不能输入）就把 Esc 原样发给 Agent 关闭它：
+--   input_marker  （输入框左边框字符，如 "┃"）光标行、光标左侧没有它 => 弹窗；适合真实光标在输入框的
+--                  Agent（opencode/copilot）。
+--   dialog_hint   （纯文本，如 "Esc to close"，不分大小写）底部几行出现 => 弹窗；适合隐藏光标的 Agent（claude）。
+--   dialog_pattern（Lua pattern）可见文本（行间 "\n" 连接、首尾补 "\n"）匹配 => 弹窗（pi 的 /resume）。
 local function wire_term_esc(bufnr, profile_name)
   if not config.options.map_esc then
     return
@@ -331,29 +334,27 @@ local function wire_term_esc(bufnr, profile_name)
   local markers = as_list(profile.input_marker)
   local hints = as_list(profile.dialog_hint)
   local patterns = as_list(profile.dialog_pattern)
-  if not markers and not hints and not patterns then
-    vim.keymap.set("t", "<Esc>", "<C-\\><C-n>", {
-      buffer = bufnr,
-      silent = true,
-      nowait = true,
-      desc = "agent-buffer: leave terminal mode to normal",
-    })
-    return
-  end
-  vim.keymap.set("t", "<Esc>", function()
-    local in_dialog = (hints and bottom_has_hint(hints))
-      or (patterns and screen_matches(patterns))
-      or (markers and not cursor_in_input_box(markers))
-    if in_dialog then
-      M.send_esc(bufnr)
-    else
-      vim.cmd.stopinsert()
+  local smart = markers or hints or patterns
+
+  local rhs = "<C-\\><C-n>"
+  if smart then
+    rhs = function()
+      local in_dialog = (hints and bottom_has_hint(hints))
+        or (patterns and screen_matches(patterns))
+        or (markers and not cursor_in_input_box(markers))
+      if in_dialog then
+        M.send_esc(bufnr)
+      else
+        vim.cmd.stopinsert()
+      end
     end
-  end, {
+  end
+  vim.keymap.set("t", "<Esc>", rhs, {
     buffer = bufnr,
     silent = true,
     nowait = true,
-    desc = "agent-buffer: <Esc> to normal from input box, else send to agent",
+    desc = smart and "agent-buffer: <Esc> to normal from input box, else send to agent"
+      or "agent-buffer: leave terminal mode to normal",
   })
 end
 
@@ -445,9 +446,9 @@ local function create_buffer(profile_name, smods)
   local previous_buf = vim.api.nvim_get_current_buf()
   local placeholder = open_window_for(smods)
   local agent_win = vim.api.nvim_get_current_win()
-  local initial_sidescrolloff = vim.wo[agent_win].sidescrolloff
   local bufnr = vim.api.nvim_create_buf(true, false)
   wire_window_options()
+  remember_sidescrolloff(agent_win)
   local displayed, err = pcall(vim.api.nvim_set_current_buf, bufnr)
   local job_id
   if displayed then
@@ -477,7 +478,7 @@ local function create_buffer(profile_name, smods)
     return nil
   end
 
-  sync_sidescrolloff(agent_win, initial_sidescrolloff)
+  sync_sidescrolloff(agent_win)
   delete_placeholder(placeholder)
   if config.options.auto_insert then
     -- 进入 Terminal Mode。终端光标由终端自身管理：TUI Agent 会把它放在自己的输入框。
@@ -496,10 +497,7 @@ function M.open(profile_name, opts)
     local placeholder = open_window_for(opts.smods)
     local win = vim.api.nvim_get_current_win()
     wire_window_options()
-    local has_saved = pcall(vim.api.nvim_win_get_var, win, saved_sidescrolloff_var)
-    if not has_saved then
-      vim.api.nvim_win_set_var(win, saved_sidescrolloff_var, vim.wo[win].sidescrolloff)
-    end
+    remember_sidescrolloff(win)
     vim.cmd.buffer(existing)
     sync_sidescrolloff(win)
     delete_placeholder(placeholder)
