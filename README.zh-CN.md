@@ -76,19 +76,38 @@ vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = tru
 ```
 
 Agent 就是普通 Terminal Buffer：`<C-\><C-n>` 返回 Normal，`:hide`/`:split`/`:tab`/`:bdelete` 按原生行为用。
+默认 `<Esc>` 也能回 Normal，详见 [Agent Buffer 里的 `<Esc>`](#agent-buffer-里的-esc)。
 
-> **如何离开 Agent 输入框（mouse-free）**：默认 `map_esc = true` 时，在 Agent Buffer 按 `<Esc>` 通常会回到 Normal。
-> 内置的 `opencode`、`copilot`、`claude`、`pi`、`codex` profile 会智能判断：如果识别到弹窗/菜单，就把 `<Esc>` 发给 Agent；
-> 否则回到 Normal。映射是 **buffer-local**，只影响 Agent Buffer。设 `map_esc = false` 可恢复原生行为，
-> 再用 `<C-\><C-n>` 手动退出，或把任意键映射到 `<Plug>(AgentBufferTermNormal)`。
-> 之后可用 `<C-w>h/j/k/l` 或 `<C-w>w` 切换窗口；回到 Agent 窗口按 `i`/`a` 重新进入输入框。
->
-> 检测方式因 profile 而异：`opencode`/`copilot` 看终端光标旁的输入框标记（`┃`）；`claude` 看屏幕底部附近的弹窗提示
->（如 `Esc to close`、`Esc to clear`）；`pi` 识别 `/resume` 搜索行，或弹窗提示（如 `escape/ctrl+c to cancel`）；
-> `codex` 看弹窗提示（如 `esc clear search/close`、`esc back`）。
-> 自定义 profile 可设置 `input_marker`、`dialog_hint`（不区分大小写，检查底部 5 行非空行）或
-> `dialog_pattern`（匹配可见屏幕文本的 Lua pattern）。如果没识别出弹窗，可在 Terminal Mode 用
-> `<Plug>(AgentBufferSendEsc)` 手动发送 Esc。
+## Agent Buffer 里的 `<Esc>`
+
+默认 `map_esc = true`：在 Terminal Mode 按 `<Esc>` 回到 Normal。映射是 **buffer-local**，
+只影响 Agent Buffer。之后可用 `<C-w>h/j/k/l` 或 `<C-w>w` 切换窗口；回到 Agent 窗口按 `i`/`a` 重新进入输入框。
+
+**智能 `<Esc>`**：Agent 里的弹窗/菜单（会话选择、设置、模型选择等）也靠 `<Esc>` 关闭。弹窗打开时 Agent 本来
+就不能输入，所以内置 profile 识别到弹窗时把 `<Esc>` 发给 Agent，否则照常回 Normal：
+
+| Profile | 如何识别弹窗 |
+|---|---|
+| `opencode`、`copilot` | 终端光标所在行、光标左侧**没有**输入框边框 `┃` |
+| `claude` | 屏幕底部附近出现 `Esc to close` / `Esc to clear` |
+| `pi` | `/resume` 的搜索行，或底部附近出现 `escape/ctrl+c to cancel` |
+| `codex` | 底部附近出现 `esc clear search/close` / `esc back` |
+
+自定义 profile 可任选以下判据开启：
+
+```lua
+profiles = {
+  myagent = {
+    cmd = { "my-agent" },
+    input_marker = "┃",               -- 光标行、光标左侧没有它 => 弹窗
+    dialog_hint = "esc to close",      -- 底部 5 行非空行出现 => 弹窗（不分大小写）
+    dialog_pattern = "\n>[^\n]*\n",    -- 可见文本（行间 "\n" 连接）匹配该 Lua pattern => 弹窗
+  },
+}
+```
+
+没识别出弹窗时，可把 `<Plug>(AgentBufferSendEsc)`（Terminal Mode）绑到某个键，手动发 `<Esc>`。
+设 `map_esc = false` 恢复原生行为（用 `<C-\><C-n>` 或 `<Plug>(AgentBufferTermNormal)` 退出）。
 
 ## 命令
 
@@ -125,6 +144,7 @@ vim.keymap.set("n", "<leader>al", "<Plug>(AgentBufferSendLine)", { remap = true 
 vim.keymap.set("x", "<leader>av", "<Plug>(AgentBufferSendVisual)", { remap = true })
 vim.keymap.set("n", "<leader>ao", "<Plug>(AgentBufferOpen)", { remap = true })
 vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- 可选：离开 Terminal Mode
+vim.keymap.set("t", "<C-]>", "<Plug>(AgentBufferSendEsc)", { remap = true })        -- 可选：把 Esc 发给 Agent
 ```
 
 ### 多 Agent 绑定示例
@@ -199,6 +219,12 @@ statusline、bufferline 等插件可基于这些自行集成。
 `checktime` 收敛；Agent 写盘后**不再输出**且没有其它事件时，要等下一次 `checktime` 才刷新。
 
 ## 已知限制
+
+**同一个 Agent 显示在多个窗口（如跨 tab 用 bufferline 的 `H`/`L`）**：一个终端只有一个尺寸。同一个 Agent Buffer
+同时显示在多个窗口（包括其他 tab）时，Neovim 按其中最大的窗口定尺寸，较小的窗口里就会显示错位、左移或被裁。
+常见触发方式：用 `:tab AgentBuffer …` 让每个 Agent 各占一个 tab，再在另一个 tab 里用 `H`/`L`
+（`:bprevious`/`:bnext`）切 buffer——这会把 Agent 在当前窗口里**再显示一份**，而不是跳到它的 tab。
+tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东西都在同一个 tab 里的布局（`:vertical`/`:horizontal`）。
 
 **鼠标滚轮 / `gg` 可能翻不到 Agent 更早的输出**（实验 E7，根因仍在排查）。
 

@@ -79,23 +79,40 @@ vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = tru
 ```
 
 An Agent is just a normal Terminal Buffer: `<C-\><C-n>` returns to Normal; `:hide`/`:split`/`:tab`/`:bdelete`
-behave natively.
+behave natively. By default `<Esc>` also returns to Normal, see [`<Esc>` in Agent buffers](#esc-in-agent-buffers).
 
-> **Leaving the Agent input box (mouse-free)**: with the default `map_esc = true`, `<Esc>` in an Agent
-> buffer normally returns to Normal mode. For built-in `opencode`, `copilot`, `claude`, `pi`, and `codex` profiles,
-> it is smart: when a recognized dialog/menu is open, `<Esc>` is sent to the Agent instead; otherwise it
-> returns to Normal. This mapping is **buffer-local**, affecting only Agent buffers. Set `map_esc = false`
-> to restore native behavior, then use `<C-\><C-n>` to exit or map any key to
-> `<Plug>(AgentBufferTermNormal)`. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
-> press `i`/`a` in the Agent window to re-enter its input box.
->
-> Detection is profile-specific: `opencode`/`copilot` use the input-box marker (`┃`) beside the terminal
-> cursor; `claude` looks for dialog hints such as `Esc to close` or `Esc to clear` near the bottom of the
-> screen; `pi` looks for its `/resume` search row or a dialog hint such as `escape/ctrl+c to cancel`;
-> `codex` looks for dialog hints such as `esc clear search/close` or `esc back`.
-> Custom profiles can set `input_marker`, `dialog_hint` (case-insensitive, in the bottom 5 non-empty lines),
-> or `dialog_pattern` (a Lua pattern matched against visible screen text). If detection misses a dialog,
-> use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually.
+## `<Esc>` in Agent buffers
+
+With the default `map_esc = true`, `<Esc>` in Terminal Mode returns to Normal Mode. The mapping is
+**buffer-local** and only affects Agent buffers. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
+press `i`/`a` in the Agent window to re-enter its input box.
+
+**Smart `<Esc>`**: dialogs and menus inside an Agent (session pickers, settings, model selection, …) also close
+with `<Esc>`. While such a dialog is open the Agent cannot take input anyway, so for built-in profiles the
+plugin sends `<Esc>` to the Agent when it recognizes a dialog, and returns to Normal otherwise:
+
+| Profile | How a dialog is recognized |
+|---|---|
+| `opencode`, `copilot` | the terminal cursor is **not** right of the input-box border `┃` on its line |
+| `claude` | `Esc to close` / `Esc to clear` near the bottom of the screen |
+| `pi` | the `/resume` search row, or `escape/ctrl+c to cancel` near the bottom |
+| `codex` | `esc clear search/close` / `esc back` near the bottom |
+
+Custom profiles can opt in with any of:
+
+```lua
+profiles = {
+  myagent = {
+    cmd = { "my-agent" },
+    input_marker = "┃",               -- dialog when this is not left of the cursor on its line
+    dialog_hint = "esc to close",      -- dialog when found in the bottom 5 non-empty lines (case-insensitive)
+    dialog_pattern = "\n>[^\n]*\n",    -- dialog when this Lua pattern matches the visible text ("\n"-joined)
+  },
+}
+```
+
+If a dialog is not recognized, map `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send `<Esc>` manually.
+Set `map_esc = false` to restore native behavior (leave with `<C-\><C-n>` or `<Plug>(AgentBufferTermNormal)`).
 
 ## Commands
 
@@ -133,6 +150,7 @@ vim.keymap.set("n", "<leader>al", "<Plug>(AgentBufferSendLine)", { remap = true 
 vim.keymap.set("x", "<leader>av", "<Plug>(AgentBufferSendVisual)", { remap = true })
 vim.keymap.set("n", "<leader>ao", "<Plug>(AgentBufferOpen)", { remap = true })
 vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- optional: leave Terminal Mode
+vim.keymap.set("t", "<C-]>", "<Plug>(AgentBufferSendEsc)", { remap = true })        -- optional: send Esc to the Agent
 ```
 
 ### Multi-Agent binding example
@@ -209,6 +227,13 @@ missed once but converges on a later `checktime`; if the Agent writes and then g
 event, the refresh waits for the next `checktime`.
 
 ## Known limitations
+
+**Showing one Agent in several windows (e.g. bufferline `H`/`L` across tabs).** A terminal has a single size;
+when the same Agent buffer is visible in several windows (including other tabs), Neovim sizes it to the largest
+one, so smaller windows show it cropped or shifted. A common way to hit this: open Agents in their own tabs
+(`:tab AgentBuffer …`) and then cycle buffers with `H`/`L` (`:bnext`/`:bprevious`) in another tab — that
+displays the Agent a second time instead of switching to its tab. Switch tabs (`gt`/`gT`) to move between
+tab-based Agents; keep `H`/`L` for layouts where everything lives in one tab (`:vertical`/`:horizontal`).
 
 **Mouse-wheel / `gg` may not reach an Agent's earlier output** (experiment E7 — root cause still under
 investigation).
