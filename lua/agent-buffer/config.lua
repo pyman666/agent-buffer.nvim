@@ -19,7 +19,7 @@ local function builtin_profiles()
     },
     claude   = { cmd = { exe("claude") }, dialog_hint = { "Esc to close", "Esc to clear" } },
     opencode = { cmd = { exe("opencode") }, input_marker = "┃" },
-    codex    = { cmd = { exe("codex") } },
+    codex    = { cmd = { exe("codex") }, dialog_hint = { "esc clear search/close", "esc back" } },
     copilot  = { cmd = { exe("copilot") }, input_marker = "┃" },
   }
 end

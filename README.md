@@ -81,23 +81,21 @@ vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = tru
 An Agent is just a normal Terminal Buffer: `<C-\><C-n>` returns to Normal; `:hide`/`:split`/`:tab`/`:bdelete`
 behave natively.
 
-> **Leaving the Agent input box (mouse-free)**: after opening an Agent the cursor sits in its input box
-> (Terminal Mode). By default (`map_esc = true`) `<Esc>` is mapped to `<C-\><C-n>` **on the Agent buffer** —
-> press `<Esc>` to return to Normal, herdr-style. The mapping is **buffer-local**, affecting only Agent
-> buffers, not other terminals. Trade-off: the Agent no longer receives a bare `<Esc>` (chat inputs rarely
-> need it). Set `map_esc = false` to restore native behavior, then use `<C-\><C-n>` to exit or map any key
-> to `<Plug>(AgentBufferTermNormal)`. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
+> **Leaving the Agent input box (mouse-free)**: with the default `map_esc = true`, `<Esc>` in an Agent
+> buffer normally returns to Normal mode. For built-in `opencode`, `copilot`, `claude`, `pi`, and `codex` profiles,
+> it is smart: when a recognized dialog/menu is open, `<Esc>` is sent to the Agent instead; otherwise it
+> returns to Normal. This mapping is **buffer-local**, affecting only Agent buffers. Set `map_esc = false`
+> to restore native behavior, then use `<C-\><C-n>` to exit or map any key to
+> `<Plug>(AgentBufferTermNormal)`. Afterwards move between windows with `<C-w>h/j/k/l` or `<C-w>w`;
 > press `i`/`a` in the Agent window to re-enter its input box.
 >
-> **Smart `<Esc>` (built in for opencode/copilot/claude/pi)**: when the Agent is showing a dialog/menu (no input
-> possible — e.g. the opencode session picker, copilot `/settings`, claude/pi `/resume`), `<Esc>` is sent to the
-> Agent to close it; otherwise it returns to Normal as usual. Per-profile signals:
-> `input_marker` (input box left border, e.g. `"┃"`) — dialog when it is absent left of the cursor on its line;
-> suits Agents that keep the real cursor in the input box. `dialog_hint` (e.g. `"Esc to close"`, case-insensitive)
-> — dialog when the hint appears in the bottom 5 non-empty lines; suits Agents that hide the real cursor (claude).
-> `dialog_pattern` (Lua pattern) — dialog when the visible text (lines joined by `"\n"`) matches it (pi's
-> `/resume`). If it guesses wrong, use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually. Set any
-> of them to `false` to disable.
+> Detection is profile-specific: `opencode`/`copilot` use the input-box marker (`┃`) beside the terminal
+> cursor; `claude` looks for dialog hints such as `Esc to close` or `Esc to clear` near the bottom of the
+> screen; `pi` looks for its `/resume` search row or a dialog hint such as `escape/ctrl+c to cancel`;
+> `codex` looks for dialog hints such as `esc clear search/close` or `esc back`.
+> Custom profiles can set `input_marker`, `dialog_hint` (case-insensitive, in the bottom 5 non-empty lines),
+> or `dialog_pattern` (a Lua pattern matched against visible screen text). If detection misses a dialog,
+> use `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send Esc manually.
 
 ## Commands
 

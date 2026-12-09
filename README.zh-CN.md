@@ -77,19 +77,18 @@ vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = tru
 
 Agent 就是普通 Terminal Buffer：`<C-\><C-n>` 返回 Normal，`:hide`/`:split`/`:tab`/`:bdelete` 按原生行为用。
 
-> **如何离开 Agent 输入框（mouse-free）**：打开 Agent 后光标落在它的输入框（Terminal Mode）。
-> 默认（`map_esc = true`）已在 **Agent Buffer 上**把 `<Esc>` 映射为 `<C-\><C-n>`——按 `<Esc>` 即回 Normal，
-> herdr 风格一键切换。该映射 **buffer-local**，只作用 Agent Buffer，不影响其他终端。
-> 代价：映射后 Agent 收不到裸 `<Esc>`（chat 类 Agent 输入框很少需要）。设 `map_esc = false` 恢复原生行为，
-> 届时用 `<C-\><C-n>` 手动退出，或把任意键映射到 `<Plug>(AgentBufferTermNormal)`。
-> 之后：`<C-w>h/j/k/l` 或 `<C-w>w` 在窗口间移动；回到 Agent 窗口按 `i`/`a` 再次进入输入框。
+> **如何离开 Agent 输入框（mouse-free）**：默认 `map_esc = true` 时，在 Agent Buffer 按 `<Esc>` 通常会回到 Normal。
+> 内置的 `opencode`、`copilot`、`claude`、`pi`、`codex` profile 会智能判断：如果识别到弹窗/菜单，就把 `<Esc>` 发给 Agent；
+> 否则回到 Normal。映射是 **buffer-local**，只影响 Agent Buffer。设 `map_esc = false` 可恢复原生行为，
+> 再用 `<C-\><C-n>` 手动退出，或把任意键映射到 `<Plug>(AgentBufferTermNormal)`。
+> 之后可用 `<C-w>h/j/k/l` 或 `<C-w>w` 切换窗口；回到 Agent 窗口按 `i`/`a` 重新进入输入框。
 >
-> **智能 `<Esc>`（opencode/copilot/claude/pi 内置）**：判定 Agent 正处于弹窗/菜单（不能输入）时，`<Esc>` 原样发给
-> Agent 关闭它（如 opencode 会话选择、copilot `/settings`、claude/pi `/resume`）；否则照旧回 Normal。判据：
-> `input_marker`（输入框左边框字符，如 `"┃"`）——光标行、光标左侧没有它即弹窗，适合真实光标在输入框里的 Agent；
-> `dialog_hint`（如 `"Esc to close"`，不分大小写）——屏幕底部 5 行非空行出现该提示即弹窗，适合隐藏真实光标的 Agent（claude）；
-> `dialog_pattern`（Lua pattern）——可见文本（行间以 `"\n"` 连接）匹配即弹窗（pi 的 `/resume`）。
-> 判错时可用 `<Plug>(AgentBufferSendEsc)`（Terminal Mode）手动发 Esc。设为 `false` 关闭。
+> 检测方式因 profile 而异：`opencode`/`copilot` 看终端光标旁的输入框标记（`┃`）；`claude` 看屏幕底部附近的弹窗提示
+>（如 `Esc to close`、`Esc to clear`）；`pi` 识别 `/resume` 搜索行，或弹窗提示（如 `escape/ctrl+c to cancel`）；
+> `codex` 看弹窗提示（如 `esc clear search/close`、`esc back`）。
+> 自定义 profile 可设置 `input_marker`、`dialog_hint`（不区分大小写，检查底部 5 行非空行）或
+> `dialog_pattern`（匹配可见屏幕文本的 Lua pattern）。如果没识别出弹窗，可在 Terminal Mode 用
+> `<Plug>(AgentBufferSendEsc)` 手动发送 Esc。
 
 ## 命令
 
