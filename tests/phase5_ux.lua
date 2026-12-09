@@ -65,6 +65,30 @@ local buf4 = ab.open("s")
 ok(vim.api.nvim_buf_is_valid(buf4), "auto_insert: buffer valid after open")
 ok(vim.b[buf4].agent_buffer and vim.b[buf4].agent_buffer.status == "running", "auto_insert: agent running")
 
+-- Agent windows disable sidescrolloff to avoid horizontal scrolling when leaving Terminal Mode,
+-- then restore the window's original value when showing a non-agent buffer.
+vim.cmd("enew")
+local normal_buf = vim.api.nvim_get_current_buf()
+vim.wo.sidescrolloff = 8
+ab.setup({ profiles = { scroll = { cmd = long_cmd } }, default_profile = "scroll", auto_insert = false })
+local scroll_agent = ab.new("scroll")
+local source_win = vim.api.nvim_get_current_win()
+ok(vim.wo.sidescrolloff == 0, "agent window sets sidescrolloff to zero")
+vim.cmd("enew")
+ok(vim.wo.sidescrolloff == 8, "leaving agent buffer restores sidescrolloff")
+local reopened_agent = ab.open("scroll")
+ok(reopened_agent == scroll_agent and vim.wo.sidescrolloff == 0, "reopening agent buffer reapplies sidescrolloff")
+
+vim.cmd("split")
+local split_win = vim.api.nvim_get_current_win()
+ok(vim.wo.sidescrolloff == 0, "split agent window disables sidescrolloff")
+vim.cmd("enew")
+ok(vim.wo.sidescrolloff == 8, "split window restores inherited sidescrolloff on normal buffer")
+vim.api.nvim_win_close(split_win, true)
+vim.api.nvim_set_current_win(source_win)
+vim.api.nvim_win_set_buf(source_win, normal_buf)
+ok(vim.wo.sidescrolloff == 8, "original normal window keeps its sidescrolloff")
+
 -- A failed launch must leave the original editor layout and buffers intact.
 local missing = vim.fn.tempname()
 ab.setup({ profiles = { bad_cmd = { cmd = { missing } }, bad_cwd = { cmd = long_cmd, cwd = missing } } })

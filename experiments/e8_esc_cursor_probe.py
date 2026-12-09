@@ -53,8 +53,11 @@ local buf = vim.api.nvim_win_get_buf(win)
 local cur = vim.api.nvim_win_get_cursor(win)
 local top = vim.fn.line("w0")
 local h = vim.api.nvim_win_get_height(win)
+local view = vim.fn.winsaveview()
 local lines = vim.api.nvim_buf_get_lines(buf, top - 1, top - 1 + h, false)
 return { mode = vim.api.nvim_get_mode().mode, row = cur[1] - top + 1, col = cur[2],
+         leftcol = view.leftcol, vcol = vim.fn.virtcol("."), width = vim.api.nvim_win_get_width(win),
+         wrap = vim.wo[win].wrap,
          height = h, total = vim.api.nvim_buf_line_count(buf), lines = lines }
 """
 
@@ -64,7 +67,7 @@ def snap(label):
     drain()
     s = nvim.exec_lua(SNAP)
     ev, events[:] = list(events), []
-    print(f"=== {label}: mode={s['mode']} cursor row={s['row']}/{s['height']} col={s['col']} hidden={state['hidden']} events={ev}")
+    print(f"=== {label}: mode={s['mode']} cursor row={s['row']}/{s['height']} col={s['col']} vcol={s['vcol']} leftcol={s['leftcol']} width={s['width']} wrap={s['wrap']} hidden={state['hidden']} events={ev}")
     for i, l in enumerate(s["lines"], 1):
         if l.strip():
             mark = ">>" if i == s["row"] else "  "
@@ -87,6 +90,8 @@ for step in sys.argv[2:]:
         nvim.call("chansend", chan, arg.replace("\\r", "\r").replace("\\e", "\x1b"))
     elif kind == "key":
         nvim.input(arg)
+    elif kind == "cmd":
+        nvim.command(arg)
     elif kind == "snap":
         snap(arg)
 try:

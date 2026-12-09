@@ -5,6 +5,51 @@ local refresh = require("agent-buffer.refresh")
 local M = {}
 
 local cleanup_wired = false
+local window_options_wired = false
+local saved_sidescrolloff_var = "agent_buffer_saved_sidescrolloff"
+
+local function sync_sidescrolloff(win, baseline)
+  if not vim.api.nvim_win_is_valid(win) then
+    return
+  end
+  local is_agent = state.get(vim.api.nvim_win_get_buf(win)) ~= nil
+  local has_saved, saved = pcall(vim.api.nvim_win_get_var, win, saved_sidescrolloff_var)
+  if is_agent then
+    if not has_saved then
+      local value = baseline
+      if value == nil then
+        value = vim.wo[win].sidescrolloff
+        local previous = vim.fn.win_getid(vim.fn.winnr("#"))
+        if previous ~= 0 and previous ~= win then
+          local ok, inherited = pcall(vim.api.nvim_win_get_var, previous, saved_sidescrolloff_var)
+          if ok and value == 0 then
+            value = inherited
+          end
+        end
+      end
+      vim.api.nvim_win_set_var(win, saved_sidescrolloff_var, value)
+    end
+    vim.wo[win].sidescrolloff = 0
+  elseif has_saved then
+    vim.wo[win].sidescrolloff = saved
+    pcall(vim.api.nvim_win_del_var, win, saved_sidescrolloff_var)
+  end
+end
+
+local function wire_window_options()
+  if window_options_wired then
+    return
+  end
+  window_options_wired = true
+  local group = vim.api.nvim_create_augroup("agent_buffer_window_options", { clear = true })
+  vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "TermEnter", "TermLeave" }, {
+    group = group,
+    callback = function()
+      sync_sidescrolloff(vim.api.nvim_get_current_win())
+    end,
+    desc = "Keep agent terminal cursor visible without changing other buffers",
+  })
+end
 
 local function notify(msg, level)
   vim.notify("agent-buffer: " .. msg, level or vim.log.levels.INFO)
@@ -376,7 +421,9 @@ local function create_buffer(profile_name, smods)
   local previous_buf = vim.api.nvim_get_current_buf()
   local placeholder = open_window_for(smods)
   local agent_win = vim.api.nvim_get_current_win()
+  local initial_sidescrolloff = vim.wo[agent_win].sidescrolloff
   local bufnr = vim.api.nvim_create_buf(true, false)
+  wire_window_options()
   local displayed, err = pcall(vim.api.nvim_set_current_buf, bufnr)
   local job_id
   if displayed then
@@ -406,6 +453,7 @@ local function create_buffer(profile_name, smods)
     return nil
   end
 
+  sync_sidescrolloff(agent_win, initial_sidescrolloff)
   delete_placeholder(placeholder)
   if config.options.auto_insert then
     -- 进入 Terminal Mode。终端光标由终端自身管理：TUI Agent 会把它放在自己的输入框。
@@ -422,7 +470,14 @@ function M.open(profile_name, opts)
   local existing = state.find_latest_alive(profile_name)
   if existing and vim.api.nvim_buf_is_valid(existing) then
     local placeholder = open_window_for(opts.smods)
+    local win = vim.api.nvim_get_current_win()
+    wire_window_options()
+    local has_saved = pcall(vim.api.nvim_win_get_var, win, saved_sidescrolloff_var)
+    if not has_saved then
+      vim.api.nvim_win_set_var(win, saved_sidescrolloff_var, vim.wo[win].sidescrolloff)
+    end
     vim.cmd.buffer(existing)
+    sync_sidescrolloff(win)
     delete_placeholder(placeholder)
     return existing
   end
