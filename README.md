@@ -3,7 +3,7 @@
 [中文说明](./README.zh-CN.md)
 
 <div align="center">
-  <img src="https://pbs.twimg.com/media/HZYobMbakAE4LKb?format=png&name=large" alt="agent-buffer.nvim preview" width="800" />
+  <img src="https://pbs.twimg.com/media/HZewRWTbAAAf9Oh?format=jpg&name=large" alt="agent-buffer.nvim preview" width="800" />
   <br />
 </div>
 
