@@ -2,7 +2,7 @@
 -- 覆盖：send{submit}、:AgentBufferSend（参数 / range / bang）、profile 补全、list/is_agent_buffer、
 --       state.prune、scroll silent、close_on_exit="always"、open_current_file 等首屏再发送、
 --       非法 ready_pattern 的兜底、restart 与 close_on_exit 的交互、restart 前的 cmd 校验、
---       resolve_cmd 对相对路径 cmd 的 cwd 解析。
+--       resolve_cmd 对相对路径 cmd 的 cwd 解析、notify_on_exit（hidden / always / 可见时不吵）。
 -- Run: nvim --headless -u NONE -l tests/phase7_features.lua
 
 local repo_root = vim.fn.getcwd()
@@ -267,6 +267,54 @@ ok(config.resolve_cmd("./" .. probe_name, probe_dir) ~= nil,
 ok(config.resolve_cmd("./" .. probe_name) == nil,
   "resolve_cmd does not resolve a relative cmd against Neovim's cwd")
 vim.fn.delete(probe_dir, "rf")
+
+-- 14) notify_on_exit：默认 "hidden" —— Agent 在后台（没有窗口显示）退出时才通知
+ab.setup({
+  profiles = { fail = { cmd = fail_cmd } },
+  default_profile = "fail",
+  close_on_exit = false,
+  notify_on_exit = "hidden",
+  auto_insert = false,
+})
+local notices = {}
+local orig_notify3 = vim.notify
+vim.notify = function(msg, level)
+  notices[#notices + 1] = { msg = msg, level = level }
+end
+
+local hidden_buf = ab.open("fail")
+vim.cmd("enew") -- 挪开窗口：模拟「Agent 丢在后台跑」
+vim.wait(3000, function() return #notices > 0 end, 50)
+ok(
+  #notices == 1
+    and notices[1].msg:find("fail", 1, true) ~= nil
+    and notices[1].msg:find("code 3", 1, true) ~= nil,
+  "notify_on_exit='hidden' reports a background exit with the profile and exit code"
+)
+ok(notices[1] and notices[1].level == vim.log.levels.WARN,
+  "a non-zero exit notifies at WARN level")
+
+local shown_buf = ab.open("fail") -- 新开一个，并且留在窗口里
+vim.wait(3000, function()
+  local meta = vim.api.nvim_buf_is_valid(shown_buf) and vim.b[shown_buf].agent_buffer
+  return meta and meta.status == "exited"
+end, 50)
+ok(#notices == 1, "a buffer that is on screen does not notify")
+
+ab.setup({
+  profiles = { fail = { cmd = fail_cmd } },
+  default_profile = "fail",
+  close_on_exit = false,
+  notify_on_exit = "always",
+  auto_insert = false,
+})
+local shown_buf2 = ab.open("fail")
+vim.wait(3000, function()
+  local meta = vim.api.nvim_buf_is_valid(shown_buf2) and vim.b[shown_buf2].agent_buffer
+  return meta and meta.status == "exited"
+end, 50)
+ok(#notices == 2, "notify_on_exit='always' also notifies while the buffer is on screen")
+vim.notify = orig_notify3
 
 if #failures == 0 then
   print(("Phase 7 features: ALL %d PASSED"):format(passed))

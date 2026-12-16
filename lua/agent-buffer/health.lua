@@ -94,6 +94,13 @@ function M.check()
     health.warn(("close_on_exit = %s 无效：取 true / false / \"success\" / \"always\""):format(vim.inspect(policy)))
   end
 
+  local notify_policy = opts.notify_on_exit
+  if notify_policy ~= false and notify_policy ~= "hidden" and notify_policy ~= "always" then
+    health.warn(
+      ("notify_on_exit = %s 无效：取 false / \"hidden\" / \"always\""):format(vim.inspect(notify_policy))
+    )
+  end
+
   local send = opts.normal_scroll_send
   if not vim.tbl_contains({ "page", "arrow", "sgr", "x10", "opencode_line" }, send) then
     health.warn(("normal_scroll_send = %s 无效：取 page / arrow / sgr / x10 / opencode_line"):format(tostring(send)))

@@ -101,11 +101,80 @@ local function set_buffer_meta(bufnr, meta)
   state.set(bufnr, meta)
 end
 
+---该 Buffer 当前是否显示在某个窗口里（决定 hidden 模式要不要通知）。
+---@param bufnr integer
+---@return boolean
+local function is_displayed(bufnr)
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if vim.api.nvim_win_get_buf(win) == bufnr then
+      return true
+    end
+  end
+  return false
+end
+
+---毫秒 → 「3m 12s」；不足 1 秒返回 nil（瞬时退出不加时长，省得出现 "after 0s"）。
+---@param ms? number
+---@return string|nil
+local function format_duration(ms)
+  if type(ms) ~= "number" or ms < 1000 then
+    return nil
+  end
+  local seconds = math.floor(ms / 1000)
+  if seconds < 60 then
+    return ("%ds"):format(seconds)
+  end
+  local minutes = math.floor(seconds / 60)
+  if minutes < 60 then
+    return ("%dm %02ds"):format(minutes, seconds % 60)
+  end
+  return ("%dh %02dm"):format(math.floor(minutes / 60), minutes % 60)
+end
+
+---Agent 退出通知。正常退出 INFO、非 0 退出 WARN；主动停止 / 退出 Neovim 时静默。
+---@param profile_name string
+---@param code integer
+---@param started_at? number
+---@param intentional boolean
+---@param displayed boolean 退出时是否有窗口显示该 Buffer
+local function notify_exit(profile_name, code, started_at, intentional, displayed)
+  local policy = config.options.notify_on_exit
+  if policy == false or intentional then
+    return
+  end
+  -- 默认 "hidden"：人正看着这个 Buffer 时不吵他
+  if displayed and policy ~= "always" then
+    return
+  end
+  -- 退出 Neovim 时窗口都在拆，通知没意义（vim.v.exiting 在 headless 里是 vim.NIL）
+  local exiting = vim.v.exiting
+  if type(exiting) == "number" and exiting ~= 0 then
+    return
+  end
+  local now = vim.uv and vim.uv.now() or nil
+  local took = format_duration(now and started_at and (now - started_at) or nil)
+  local msg
+  if code == 0 then
+    msg = ("%s exited cleanly"):format(profile_name)
+  else
+    msg = ("%s exited with code %d"):format(profile_name, code)
+  end
+  if took then
+    msg = msg .. " after " .. took
+  end
+  notify(msg, code == 0 and vim.log.levels.INFO or vim.log.levels.WARN)
+end
+
 -- 进程退出后的统一处理（无论正常退出还是被强杀）。
 local function on_job_exit(bufnr, profile_name, code)
   -- 最后一次补检：捕获 Agent 结束前/退出瞬间的写盘（进程退出即已 flush）。
   pcall(vim.cmd.checktime)
   refresh.disable(bufnr)
+
+  -- 退出瞬间的状态：通知要用退出前的 started_at，可见性也要在关窗口前取。
+  local prev = state.get(bufnr) or {}
+  local displayed = vim.api.nvim_buf_is_valid(bufnr) and is_displayed(bufnr)
+  local intentional = intentional_stops[bufnr] == true
 
   if vim.api.nvim_buf_is_valid(bufnr) then
     local meta = vim.tbl_extend("force", state.get(bufnr) or {}, {
@@ -117,10 +186,10 @@ local function on_job_exit(bufnr, profile_name, code)
       pattern = "AgentBufferExit",
       data = { bufnr = bufnr, profile = profile_name, exit_code = code },
     })
+    notify_exit(profile_name, code, prev.started_at, intentional, displayed)
 
     -- close_on_exit: true / "success" = 正常退出（exit_code == 0）；"always" = 任何退出都关。
     -- 主动停止（restart / kill）不算：用户明确要保留那个 Buffer 回看输出。
-    local intentional = intentional_stops[bufnr] == true
     intentional_stops[bufnr] = nil
     local policy = config.options.close_on_exit
     local should_close = not intentional

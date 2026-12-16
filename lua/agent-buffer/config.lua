@@ -43,6 +43,11 @@ M.defaults = {
   -- Agent 正常退出（exit_code == 0，如 pi 的 /q）时自动关闭其 Buffer 与窗口。
   -- true / "success" = 只在正常退出时关；"always" = 任何退出（崩溃、Ctrl-C）都关；false = 从不。
   close_on_exit = false,
+  -- Agent 退出时发一条通知（带 profile、退出码、运行时长）。
+  -- "hidden" = 只在没有窗口显示该 Buffer 时通知（人正看着就别吵，默认）；
+  -- "always" = 任何退出都通知；false = 从不。
+  -- 主动停止（restart / kill）与退出 Neovim 时不通知：前者是你自己按的，后者窗口都没了。
+  notify_on_exit = "hidden",
   -- Normal 模式下把滚轮转发给 Agent（用 chansend 发序列），让 Agent 滚自己的历史。
   -- 背景（E7）：map_esc 退出到 Normal 后，滚轮由 Neovim 处理、不再交给 Agent，于是「滚轮失效」。
   -- 开启后，在 Agent Buffer 的 Normal 模式滚轮会驱动 Agent 自己滚动，无需切回 Terminal Mode。

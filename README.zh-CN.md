@@ -3,7 +3,7 @@
 [English](./README.md)
 
 <div align="center">
-  <img src="https://pbs.twimg.com/media/HZewRWTbAAAf9Oh?format=jpg&name=large" alt="agent-buffer.nvim 效果图" width="800" />
+  <img src="https://github.com/user-attachments/assets/c1201466-dc8e-4e8b-af07-da6559c5eb35" alt="agent-buffer.nvim 效果图" width="800" />
   <br />
 </div>
 
@@ -22,6 +22,28 @@
 不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制，
 插件只提供少量面向 Agent 的默认行为、生命周期命令与扩展点。
 
+## 与其他插件对比
+
+大多数 AI 插件会在你和 Agent 之间加一层：聊天界面、prompt 库、diff 审阅、Copilot 补全建议。
+这个插件反过来——Agent 就是一个普通终端 Buffer，Buffer / Window / Tab 全归 Neovim。
+这是明确的取舍，不是「它们更差」：想要 diff、prompt 或 Next Edit Suggestions，用下面这些。
+
+| | **agent-buffer.nvim** | [sidekick.nvim](https://github.com/folke/sidekick.nvim) | [claudecode.nvim](https://github.com/coder/claudecode.nvim) | [claude-code.nvim](https://github.com/greggh/claude-code.nvim) |
+|---|---|---|---|---|
+| 定位 | 任意 CLI Agent 即终端 Buffer | Copilot NES + AI CLI 封装 | Claude Code 的 IDE 协议 | Claude Code 窗口 |
+| 支持的 Agent | 任意（内置 5 个） | 内置约 11 个 | 仅 Claude Code | 仅 Claude Code |
+| Neovim ↔ Agent 的连接 | 普通终端 Buffer | 插件托管的终端窗口 | WebSocket MCP（与 VS Code 扩展同一协议） | 插件托管的终端窗口 |
+| 发送上下文 | `send_line` / `send_visual` / `open_current_file` | `{this}` / `{file}` / `{selection}` 模板 + prompt 库 | 实时选区跟踪、`:ClaudeCodeSend`、`:ClaudeCodeAdd` | – |
+| diff 审阅 | – | inline/block diff + hunk 导航 | 原生 diff，`:w` 即接受 | – |
+| Buffer/Window/Tab 归属 | Neovim（`:ls`、`:bdelete!`、`:split`、`:tab`） | 插件 | 插件（split + diff 窗口） | 插件（split/float） |
+| 键位 | 零内置，仅 `<Plug>` | README 给推荐键位 | diff 不设键位，README 给片段 | 内置开关与窗口键位 |
+| 会话恢复 | 通过 `profiles` 传 CLI 自身参数 | tmux/zellij 后端 | `--resume` / `--continue` | `--continue` 参数 |
+| 依赖 | 零 | copilot LSP；可选 snacks.nvim、tmux/zellij、lsof | snacks.nvim（可选，增强终端） | plenary.nvim |
+| Windows | 一等公民（`.cmd`、E903） | 文档未涉及 | 仅 WSL | 文档未涉及 |
+| Neovim | 0.11+ | 0.11.2+ | 0.8+ | 0.7+ |
+
+四个插件可以同时安装，本插件不与它们冲突。
+
 ## 要求
 
 - Neovim **0.11+**（已在 0.12.6 验证）
@@ -37,6 +59,7 @@
       default_profile = "claude", -- 可选；不填自动挑（claude 优先）
       auto_insert = true,         -- 打开即进入 Terminal Mode（光标落在 Agent 输入框）
       close_on_exit = true,       -- Agent 正常退出（如 pi 的 /q）后关闭 Buffer 与窗口；"always" 崩溃也关
+      notify_on_exit = "hidden",  -- 没有窗口显示该 Agent 时，结束才通知（默认）
       normal_scroll = true,       -- Normal 模式下把滚轮转发给 Agent（滚动其历史）
       ready_timeout_ms = 4000,    -- open_current_file：等首屏最多等这么久，超时仍发送
     })
@@ -71,6 +94,7 @@ require("agent-buffer").setup({
 | 选项 | 默认 | 含义 |
 |---|---|---|
 | `close_on_exit` | `false` | `true`/`"success"` 只在正常退出时关；`"always"` 崩溃 / Ctrl-C 也关。`:AgentBufferRestart` / `:AgentBufferKill` 不触发——你主动停的，输出要留着 |
+| `notify_on_exit` | `"hidden"` | `"hidden"` 只在没有窗口显示该 Agent 时通知（后台跑完不会没声没息）；`"always"` 你正看着也通知；`false` 从不。通知带 profile、退出码和运行时长。Restart/Kill 与退出 Neovim 保持静默 |
 | `ready_delay_ms` / `ready_timeout_ms` | `150` / `4000` | `open_current_file` 等 Agent 首屏再发路径；profile 的 `ready_pattern` 可指定精确特征 |
 | `normal_scroll_keys` | `true` | `j`/`k` 先原生移动，到 Buffer 边界后把剩余次数转发给 Agent |
 

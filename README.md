@@ -3,7 +3,7 @@
 [中文说明](./README.zh-CN.md)
 
 <div align="center">
-  <img src="https://pbs.twimg.com/media/HZewRWTbAAAf9Oh?format=jpg&name=large" alt="agent-buffer.nvim preview" width="800" />
+  <img src="https://github.com/user-attachments/assets/c1201466-dc8e-4e8b-af07-da6559c5eb35" alt="agent-buffer.nvim preview" width="800" />
   <br />
 </div>
 
@@ -23,6 +23,29 @@ Not tied to any specific Agent, no chat UI, no Agent manager. Buffers, windows, 
 Neovim's native mechanisms. The plugin only adds a handful of Agent-oriented defaults, lifecycle
 commands, and extension points.
 
+## How it compares
+
+Most AI plugins put a layer between you and the agent: a chat UI, a prompt library, diff review,
+Copilot suggestions. This one does the opposite — the agent is a plain terminal buffer and Neovim
+keeps ownership of buffers, windows and tabs. That is a deliberate trade-off, not a claim that the
+plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, use one of them.
+
+| | **agent-buffer.nvim** | [sidekick.nvim](https://github.com/folke/sidekick.nvim) | [claudecode.nvim](https://github.com/coder/claudecode.nvim) | [claude-code.nvim](https://github.com/greggh/claude-code.nvim) |
+|---|---|---|---|---|
+| Scope | any CLI agent as a terminal buffer | Copilot NES + AI CLI wrapper | Claude Code IDE protocol | Claude Code in a window |
+| Agents | any (5 built in) | ~11 built in | Claude Code only | Claude Code only |
+| Neovim ↔ agent link | plain terminal buffer | plugin-managed terminal window | WebSocket MCP (the protocol the VS Code extension uses) | plugin-managed terminal window |
+| Sending context | `send_line` / `send_visual` / `open_current_file` | `{this}` / `{file}` / `{selection}` templates, prompt library | live selection tracking, `:ClaudeCodeSend`, `:ClaudeCodeAdd` | – |
+| Diff review | – | inline/block diff, hunk navigation | native Neovim diff, `:w` accepts | – |
+| Who owns buffers/windows/tabs | Neovim (`:ls`, `:bdelete!`, `:split`, `:tab`) | the plugin | the plugin (split + diff windows) | the plugin (split/float) |
+| Keymaps | none, `<Plug>` only | recommended set in README | none for diffs, snippet in README | toggle/window keys built in |
+| Session resume | the CLI's own flag via `profiles` | tmux/zellij backend | `--resume` / `--continue` | `--continue` argument |
+| Dependencies | none | copilot LSP; optional snacks.nvim, tmux/zellij, lsof | snacks.nvim (optional, enhanced terminal) | plenary.nvim |
+| Windows | first-class (`.cmd`, E903) | not covered in its docs | WSL only | not covered in its docs |
+| Neovim | 0.11+ | 0.11.2+ | 0.8+ | 0.7+ |
+
+All four can be installed side by side; nothing here conflicts with them.
+
 ## Requirements
 
 - Neovim **0.11+** (verified on 0.12.6)
@@ -38,6 +61,7 @@ commands, and extension points.
       default_profile = "claude", -- optional; auto-picked if omitted (claude first)
       auto_insert = true,         -- enter Terminal Mode on open (cursor lands in the Agent input)
       close_on_exit = true,       -- close buffer + window on a clean exit (e.g. pi's /q); "always" also on crashes
+      notify_on_exit = "hidden",  -- notify when an Agent finishes while no window shows it (default)
       normal_scroll = true,       -- forward mouse-wheel to the Agent in Normal Mode (scroll its history)
       ready_timeout_ms = 4000,    -- open_current_file: give up waiting for the first screen after this long
     })
@@ -74,6 +98,7 @@ require("agent-buffer").setup({
 | Option | Default | Meaning |
 |---|---|---|
 | `close_on_exit` | `false` | `true`/`"success"` close the buffer only on a clean exit; `"always"` also on crashes / Ctrl-C. `:AgentBufferRestart` / `:AgentBufferKill` never trigger it — you asked to stop, so the output stays |
+| `notify_on_exit` | `"hidden"` | `"hidden"` notifies only when no window shows the Agent (so a background run can't finish unnoticed); `"always"` notifies even while you watch; `false` never. The message carries the profile, exit code and run time. Restart/Kill and quitting Neovim stay silent |
 | `ready_delay_ms` / `ready_timeout_ms` | `150` / `4000` | `open_current_file`: wait for the Agent's first screen, then send the path; `ready_pattern` (per profile) can pin the exact marker |
 | `normal_scroll_keys` | `true` | `j`/`k` move natively first, then forward the remaining count to the Agent at the buffer edge |
 
