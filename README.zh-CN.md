@@ -36,8 +36,9 @@
     require("agent-buffer").setup({
       default_profile = "claude", -- 可选；不填自动挑（claude 优先）
       auto_insert = true,         -- 打开即进入 Terminal Mode（光标落在 Agent 输入框）
-      close_on_exit = true,       -- Agent 正常退出（如 pi 的 /q）后关闭 Buffer 与窗口
+      close_on_exit = true,       -- Agent 正常退出（如 pi 的 /q）后关闭 Buffer 与窗口；"always" 崩溃也关
       normal_scroll = true,       -- Normal 模式下把滚轮转发给 Agent（滚动其历史）
+      ready_timeout_ms = 4000,    -- open_current_file：等首屏最多等这么久，超时仍发送
     })
   end,
 }
@@ -64,6 +65,20 @@ require("agent-buffer").setup({
 >
 > **光标**：`auto_insert = true` 时打开即进入 Terminal Mode，终端光标由终端自身管理
 > （TUI Agent 会把它放在自己的输入框）。Terminal-Normal 模式下按原生命令导航输出。
+
+**值得关注的选项**
+
+| 选项 | 默认 | 含义 |
+|---|---|---|
+| `close_on_exit` | `false` | `true`/`"success"` 只在正常退出时关；`"always"` 崩溃 / Ctrl-C 也关。`:AgentBufferRestart` / `:AgentBufferKill` 不触发——你主动停的，输出要留着 |
+| `ready_delay_ms` / `ready_timeout_ms` | `150` / `4000` | `open_current_file` 等 Agent 首屏再发路径；profile 的 `ready_pattern` 可指定精确特征 |
+| `normal_scroll_keys` | `true` | `j`/`k` 先原生移动，到 Buffer 边界后把剩余次数转发给 Agent |
+
+不配 `ready_pattern` 时，出现任意非空白输出就算「就绪」。若 Agent 先打 banner 再进 raw mode，粘贴仍可能丢；
+冷启动慢的 Agent 建议在 profile 里配 `ready_pattern`（Lua pattern）。
+
+`:checkhealth agent-buffer` 会检查版本、`autoread`、每个 profile 的可执行文件（含 Windows 的 `.cmd` 变体）
+以及当前 Agent Buffer 列表。
 
 ## 快速开始
 
@@ -130,8 +145,13 @@ profiles = {
 |---|---|
 | `:AgentBuffer [profile]` | 跳转到该 profile 最近使用且仍存活的 Buffer；没有则新建。支持 `:vertical`/`:tab` 等 modifier |
 | `:AgentBufferNew [profile]` | 总是新建一个 Agent Buffer |
-| `:AgentBufferRestart` | 用当前 Buffer 的 profile 启动新进程（新建 Buffer，保留旧 Buffer） |
+| `:AgentBufferSend[!] [text]` | 把 `text` 发给目标 Agent；带 range（`:'<,'>AgentBufferSend`）则发送所选行；`!` 额外按一次回车 |
+| `:AgentBufferRestart` | 重启当前 Buffer 的 profile：先停掉旧进程，再新建 Buffer（旧 Buffer 保留可回看） |
 | `:AgentBufferKill` | 终止当前 Buffer 的进程 |
+
+`:AgentBuffer` 与 `:AgentBufferNew` 都支持 profile 名补全（内置 + 自定义）。`send` 系列会发给当前
+Agent Buffer；在普通 Buffer 中调用时发给最近的一个运行中 Agent。
+`:AgentBufferRestart` 会**先**确认该 profile 的命令可运行，再停旧进程——配置坏了也不会让你手上什么都不剩。
 
 `<C-\><C-n>` 离开 Terminal Mode（原生行为）。隐藏/关闭 Window **不会**停止进程（`bufhidden=hide`）。
 删除一个**运行中**的 Agent Buffer，Neovim 会报 E89 提示将终止进程，需显式 `:bdelete!` 才会真正终止。
@@ -140,23 +160,33 @@ profiles = {
 
 ```lua
 local ab = require("agent-buffer")
-ab.open("pi")           -- 打开/跳转（复用存活 Buffer），可传 { smods = { vertical = true } }
-ab.new("pi")            -- 总是新建
-ab.restart()            -- 当前 Agent Buffer 重启（新建 Buffer，保留旧）
-ab.kill()               -- 终止当前 Agent Buffer 的进程
-ab.send(text, { bufnr }) -- 发送文本到 Agent Buffer（多行自动用 bracketed paste）
-ab.send_line()          -- 发送当前行到目标 Agent Buffer
-ab.send_visual()        -- 发送 Visual 选区到目标 Agent Buffer
-ab.open_current_file()  -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
-ab.scroll("up")         -- 把滚轮事件转发给 Agent（滚动其自身历史）
-ab.send_esc()           -- 把裸 Esc 发给 Agent（关闭其弹窗）
+ab.open("pi")                      -- 打开/跳转（复用存活 Buffer），可传 { smods = { vertical = true } }
+ab.new("pi")                       -- 总是新建
+ab.restart()                       -- 重启当前 profile（新建 Buffer，保留旧）
+ab.restart({ kill_old = false })   -- 保留正在运行的进程，只再开一个
+ab.kill()                          -- 终止当前 Agent Buffer 的进程
+ab.send(text, { bufnr, submit })   -- 发送文本（多行自动用 bracketed paste）；submit = true 额外按回车
+ab.send_line({ submit })           -- 发送当前行到目标 Agent Buffer
+ab.send_visual({ submit })         -- 发送 Visual 选区到目标 Agent Buffer
+ab.send_command("text", opts)      -- :AgentBufferSend 的底层实现
+ab.open_current_file()             -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
+ab.scroll("up", { silent })        -- 把滚轮事件转发给 Agent（滚动其自身历史）
+ab.send_esc()                      -- 把裸 Esc 发给 Agent（关闭其弹窗）
+ab.is_agent_buffer(bufnr)          -- 判断某 Buffer 是否为 Agent Buffer
+ab.list()                          -- 快照：{ bufnr, profile, job_id, status, exit_code, cwd, started_at }[]
 ```
+
+`send_line` / `send_visual` 默认**不**提交（选区先粘进 Agent 输入框，问题自己写完再回车）；想一步到位传
+`submit = true`。
 
 ## `<Plug>` 映射（用户自行绑定按键，插件不内置 keymap）
 
 ```lua
 vim.keymap.set("n", "<leader>al", "<Plug>(AgentBufferSendLine)", { remap = true })
 vim.keymap.set("x", "<leader>av", "<Plug>(AgentBufferSendVisual)", { remap = true })
+-- 同上，但发完自动回车提交（选中代码 → 直接提问的闭环）
+vim.keymap.set("n", "<leader>aL", "<Plug>(AgentBufferSendLineAndSubmit)", { remap = true })
+vim.keymap.set("x", "<leader>aV", "<Plug>(AgentBufferSendVisualAndSubmit)", { remap = true })
 vim.keymap.set("n", "<leader>ao", "<Plug>(AgentBufferOpen)", { remap = true })
 vim.keymap.set("t", "<Esc><Esc>", "<Plug>(AgentBufferTermNormal)", { remap = true }) -- 可选：离开 Terminal Mode
 vim.keymap.set("t", "<C-]>", "<Plug>(AgentBufferSendEsc)", { remap = true })        -- 可选：把 Esc 发给 Agent
@@ -217,6 +247,7 @@ vim.b.agent_buffer = {
   status = "running", -- "running" | "exited"
   exit_code = nil,    -- 退出时设置
   cwd = "/path/to/project",
+  started_at = 12948504, -- vim.uv.now() 毫秒整数，用于排序
 }
 ```
 
@@ -277,10 +308,13 @@ tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东�
 ## 测试
 
 ```sh
-nvim --headless -u NONE -l tests/phase1_smoke.lua   # 核心启动/退出/文件刷新
+nvim --headless -u NONE -l tests/phase1_smoke.lua    # 核心启动/退出/文件刷新
 nvim --headless -u NONE -l tests/phase2_lifecycle.lua # 多实例/restart/kill/删除清理
-nvim --headless -u NONE -l tests/phase4_send.lua    # send API 契约
-nvim --headless -u NONE -l tests/pi_smoke.lua       # 真实 pi 启动+输出
+nvim --headless -u NONE -l tests/phase4_send.lua     # send API 契约
+nvim --headless -u NONE -l tests/phase5_ux.lua       # close_on_exit / open_current_file / 光标
+nvim --headless -u NONE -l tests/phase6_normal_scroll.lua # 滚轮与 j/k 转发
+nvim --headless -u NONE -l tests/phase7_features.lua # send!submit / :AgentBufferSend / list() / health
+nvim --headless -u NONE -l tests/pi_smoke.lua        # 真实 pi 启动+输出
 ```
 
 ## 许可

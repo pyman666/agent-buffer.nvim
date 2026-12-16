@@ -3,11 +3,30 @@ if vim.g.loaded_agent_buffer then
 end
 vim.g.loaded_agent_buffer = true
 
+---补全 profile 名（内置 + 用户自定义；setup 之前为空时安静返回）。
+local function profile_complete(arglead)
+  local ok, config = pcall(require, "agent-buffer.config")
+  if not ok then
+    return {}
+  end
+  local out = {}
+  for name in pairs(config.options.profiles or {}) do
+    if name:sub(1, #arglead) == arglead then
+      out[#out + 1] = name
+    end
+  end
+  table.sort(out)
+  return out
+end
+
 vim.api.nvim_create_user_command("AgentBuffer", function(opts)
   local profile = opts.args ~= "" and opts.args or nil
   require("agent-buffer").open(profile, { smods = opts.smods })
 end, {
   nargs = "?",
+  complete = function(arglead)
+    return profile_complete(arglead)
+  end,
   desc = "Open or jump to agent buffer for profile (default profile if omitted)",
 })
 
@@ -16,13 +35,25 @@ vim.api.nvim_create_user_command("AgentBufferNew", function(opts)
   require("agent-buffer").new(profile, { smods = opts.smods })
 end, {
   nargs = "?",
+  complete = function(arglead)
+    return profile_complete(arglead)
+  end,
   desc = "Create a new agent buffer",
+})
+
+vim.api.nvim_create_user_command("AgentBufferSend", function(opts)
+  require("agent-buffer").send_command(opts.args, opts)
+end, {
+  nargs = "*",
+  range = true,
+  bang = true,
+  desc = "Send text (or the given line range) to the target agent; ! also submits with Enter",
 })
 
 vim.api.nvim_create_user_command("AgentBufferRestart", function(opts)
   require("agent-buffer").restart({ smods = opts.smods })
 end, {
-  desc = "Restart agent job in a new buffer (keeps old buffer)",
+  desc = "Restart the current agent (stops the old process, opens a new buffer)",
 })
 
 vim.api.nvim_create_user_command("AgentBufferKill", function()
@@ -37,6 +68,13 @@ vim.api.nvim_set_keymap("n", "<Plug>(AgentBufferSendLine)",
   "<Cmd>lua require('agent-buffer').send_line()<CR>", { silent = true, desc = "Send current line to agent buffer" })
 vim.api.nvim_set_keymap("x", "<Plug>(AgentBufferSendVisual)",
   "<Cmd>lua require('agent-buffer').send_visual()<CR>", { silent = true, desc = "Send visual selection to agent buffer" })
+-- 带提交：发完补一个回车，选中代码 → 直接提问的闭环。
+vim.api.nvim_set_keymap("n", "<Plug>(AgentBufferSendLineAndSubmit)",
+  "<Cmd>lua require('agent-buffer').send_line({ submit = true })<CR>",
+  { silent = true, desc = "Send current line to agent buffer and press Enter" })
+vim.api.nvim_set_keymap("x", "<Plug>(AgentBufferSendVisualAndSubmit)",
+  "<Cmd>lua require('agent-buffer').send_visual({ submit = true })<CR>",
+  { silent = true, desc = "Send visual selection to agent buffer and press Enter" })
 vim.api.nvim_set_keymap("n", "<Plug>(AgentBufferOpen)",
   "<Cmd>lua require('agent-buffer').open()<CR>", { silent = true, desc = "Open/jump to default agent buffer" })
 

@@ -28,6 +28,8 @@ M.defaults = {
   scrollback = 100000,
   -- profiles 默认为内置常用 Agent（开箱即用）；setup 时与用户 profiles 深度合并
   -- （用户同名 profile 覆盖内置，用户新增的追加），见 setup。
+  -- 单个 profile 字段：cmd（必填）/ cwd / env / clear_env；<Esc> 判定 input_marker /
+  -- dialog_hint / dialog_pattern；open_current_file 的首屏判据 ready_pattern（Lua pattern）。
   profiles = {},
   -- 默认 profile：nil 时 setup 会挑一个内置的（claude 优先，否则第一个），无需用户手写。
   default_profile = nil,
@@ -38,7 +40,8 @@ M.defaults = {
   -- 代价：映射后 Agent 收不到裸 <Esc>（chat 类 Agent 输入框很少需要；确需时可临时
   -- :setlocal nowrap... 或关闭本项）。设 false 恢复原生行为（靠 <C-\><C-n> 手动退出）。
   map_esc = true,
-  -- Agent 正常退出（exit_code == 0，如 pi 的 /q）时自动关闭其 Buffer 与窗口
+  -- Agent 正常退出（exit_code == 0，如 pi 的 /q）时自动关闭其 Buffer 与窗口。
+  -- true / "success" = 只在正常退出时关；"always" = 任何退出（崩溃、Ctrl-C）都关；false = 从不。
   close_on_exit = false,
   -- Normal 模式下把滚轮转发给 Agent（用 chansend 发序列），让 Agent 滚自己的历史。
   -- 背景（E7）：map_esc 退出到 Normal 后，滚轮由 Neovim 处理、不再交给 Agent，于是「滚轮失效」。
@@ -64,9 +67,49 @@ M.defaults = {
   refresh_debounce_ms = 200,
   -- 文件刷新：写盘后补检的宽限毫秒（E1：一次 checktime 可能赶在 OS flush 前漏检）
   refresh_flush_grace_ms = 600,
+  -- open_current_file：等 Agent 打出首屏后再发文件路径。先等 ready_delay_ms（让 TUI 进入
+  -- raw mode 并接受输入），最多等 ready_timeout_ms；profile.ready_pattern 可精确指定首屏特征。
+  ready_delay_ms = 150,
+  ready_timeout_ms = 4000,
 }
 
 M.options = vim.deepcopy(M.defaults)
+
+---路径是否绝对（POSIX / Windows 盘符 / UNC）
+---@param path string
+---@return boolean
+local function is_absolute(path)
+  return path:match("^/") ~= nil or path:match("^%a:[/\\]") ~= nil or path:match("^\\\\") ~= nil
+end
+
+---在 PATH 上找命令；Windows 下补 .cmd / .bat / .exe（npm CLI 的 sh 包装不能直接 jobstart）。
+---绝对路径也能处理（executable() 直接判断文件本身）。
+---带路径分隔符的相对路径是按 `jobstart` 的 cwd（= profile.cwd）解析的，不是 Neovim 的
+---cwd，所以传了 cwd 时也要按它再试一次，否则会误判「不可运行」。
+---@param cmd string
+---@param cwd? string jobstart 用的工作目录（profile.cwd）
+---@return string|nil
+function M.resolve_cmd(cmd, cwd)
+  if type(cmd) ~= "string" or cmd == "" then
+    return nil
+  end
+  local exts = { "" }
+  if vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1 then
+    exts = { "", ".cmd", ".bat", ".exe" }
+  end
+  local candidates = { cmd }
+  if cwd and cwd ~= "" and cmd:find("[/\\]") and not is_absolute(cmd) then
+    candidates[#candidates + 1] = (cwd .. "/" .. cmd):gsub("\\", "/")
+  end
+  for _, base in ipairs(candidates) do
+    for _, ext in ipairs(exts) do
+      if vim.fn.executable(base .. ext) == 1 then
+        return vim.fn.exepath(base .. ext)
+      end
+    end
+  end
+  return nil
+end
 
 function M.setup(opts)
   opts = opts or {}
@@ -75,6 +118,7 @@ function M.setup(opts)
   -- 先用 defaults 合并非 profiles 字段，再把合并好的 profiles 塞进去
   M.options = vim.tbl_deep_extend("force", vim.deepcopy(M.defaults), opts)
   M.options.profiles = profiles
+  M.setup_done = true
 
   -- default_profile 解析：nil 或指向不存在的 profile 时自动回退（claude 优先，否则第一个）。
   local function resolve_default()

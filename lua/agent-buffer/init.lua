@@ -7,6 +7,11 @@ local M = {}
 local cleanup_wired = false
 local window_options_wired = false
 
+-- 主动停止（:AgentBufferRestart / :AgentBufferKill）的 Buffer。
+-- 退出回调里若看到这个标记，就只标记 exited、不按 close_on_exit 删 Buffer——
+-- 否则 close_on_exit = "always" 时 restart 会把明确说要「保留」的旧 Buffer 直接删掉。
+local intentional_stops = {}
+
 -- Agent 窗口的 sidescrolloff 固定为 0：TUI 常把终端光标停在最右列，Normal 模式下非零
 -- sidescrolloff（如 LazyVim 默认 8）会把画面左推。窗口原值存在 w: 变量里，换回普通 Buffer 时恢复。
 -- Terminal Mode 自身会临时强制 0、离开时再恢复窗口值，所以 TermEnter/TermLeave 也要同步。
@@ -60,6 +65,8 @@ local function wire_window_options()
   -- 的旧光标/视图；终端尺寸若期间变化，视图会停在顶部、光标卡在旧位置、并横向偏移。
   -- 这里统一贴到终端底部（同 Terminal 的 tail 视图）。只挂 BufWinEnter：单纯在窗口间切换不触发，
   -- Normal 模式下的阅读位置不受影响。
+  -- 例外：同一个 Agent 已经显示在别的窗口（`:split` / `:tab` 复用）时不动——那个窗口多半正在看
+  -- 历史，把新窗口拽到底部只会让人莫名其妙。只有「唯一显示窗口」才贴底。
   vim.api.nvim_create_autocmd("BufWinEnter", {
     group = group,
     callback = function(ev)
@@ -67,6 +74,9 @@ local function wire_window_options()
         return
       end
       vim.schedule(function()
+        if #vim.fn.win_findbuf(ev.buf) > 1 then
+          return
+        end
         local win = vim.api.nvim_get_current_win()
         if vim.api.nvim_win_get_buf(win) ~= ev.buf or vim.api.nvim_get_mode().mode == "t" then
           return
@@ -108,8 +118,14 @@ local function on_job_exit(bufnr, profile_name, code)
       data = { bufnr = bufnr, profile = profile_name, exit_code = code },
     })
 
-    -- 正常退出（如 pi 的 /q，exit_code == 0）且开启 close_on_exit：关闭窗口 + 删除 Buffer。
-    if config.options.close_on_exit and code == 0 then
+    -- close_on_exit: true / "success" = 正常退出（exit_code == 0）；"always" = 任何退出都关。
+    -- 主动停止（restart / kill）不算：用户明确要保留那个 Buffer 回看输出。
+    local intentional = intentional_stops[bufnr] == true
+    intentional_stops[bufnr] = nil
+    local policy = config.options.close_on_exit
+    local should_close = not intentional
+      and (policy == "always" or (code == 0 and (policy == true or policy == "success")))
+    if should_close then
       vim.schedule(function()
         if not vim.api.nvim_buf_is_valid(bufnr) then
           return
@@ -126,6 +142,7 @@ local function on_job_exit(bufnr, profile_name, code)
     end
   else
     -- Buffer 已被删除/wipe（E4：bdelete!/bwipeout! 会杀死进程并先删 Buffer）
+    intentional_stops[bufnr] = nil
     state.clear(bufnr)
   end
   refresh.maybe_shutdown()
@@ -380,7 +397,7 @@ local function wire_normal_scroll(bufnr)
     local function scroll(dir)
       -- 终端鼠标坐标使用窗口内格子；取不到时退回屏幕坐标，最后退回 1。
       local col, row = mouse_position()
-      M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = vim.v.count1 })
+      M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = vim.v.count1, silent = true })
     end
     vim.keymap.set("n", "<ScrollWheelUp>", function() scroll("up") end, {
       buffer = bufnr,
@@ -423,7 +440,7 @@ local function wire_normal_scroll(bufnr)
       if coordinate_send == "sgr" or coordinate_send == "x10" then
         col, row = mouse_position()
       end
-      M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = scroll_count, send = send })
+      M.scroll(dir, { bufnr = bufnr, col = col, row = row, count = scroll_count, send = send, silent = true })
     end
     vim.keymap.set("n", "k", function() keysend("up", "k") end, {
       buffer = bufnr,
@@ -490,6 +507,7 @@ end
 function M.open(profile_name, opts)
   opts = opts or {}
   profile_name = profile_name or config.options.default_profile
+  state.prune()
 
   -- 复用该 profile 最近使用且仍存活的 Buffer（Phase 2 行为）。
   local existing = state.find_latest_alive(profile_name)
@@ -522,10 +540,44 @@ function M.restart(opts)
     return nil
   end
 
+  -- 先确认新进程起得来，再动旧进程：cmd 不存在时 jobstart 会失败，
+  -- 若先 jobstop 就等于把用户手上还在跑的 Agent 白杀了。
+  local profile = config.options.profiles[meta.profile]
+  local cmd = profile and profile.cmd
+  -- 相对路径的 cmd 由 jobstart 按 profile.cwd 解析，校验时也用同一个目录
+  local cwd = (profile and profile.cwd) or vim.fn.getcwd()
+  if type(cmd) ~= "table" or type(cmd[1]) ~= "string" or not config.resolve_cmd(cmd[1], cwd) then
+    notify(
+      ("cannot restart: command for profile '%s' is not runnable (see :checkhealth agent-buffer)"):format(
+        meta.profile
+      ),
+      vim.log.levels.ERROR
+    )
+    return nil
+  end
+
+  -- 旧进程还活着时默认先停掉：「restart」不该悄悄变成「再开一个」。
+  -- 想保留旧进程请用 :AgentBufferNew，或 restart({ kill_old = false })。
+  local killed = false
+  if meta.status == "running" and meta.job_id and opts.kill_old ~= false then
+    intentional_stops[bufnr] = true
+    -- jobstop 失败（进程已不在等）时撤掉标记：否则这个 Buffer 之后正常退出
+    -- 也会被当成「主动停止」而不再走 close_on_exit。
+    if pcall(vim.fn.jobstop, meta.job_id) then
+      killed = true
+    else
+      intentional_stops[bufnr] = nil
+    end
+  end
+
   -- E3：不能在已退出的 Terminal Buffer 里可靠重启；在当前窗口新建 Buffer，保留旧 Buffer。
   local new_bufnr = create_buffer(meta.profile, opts.smods)
   if new_bufnr then
-    notify(("restarted profile '%s' in a new buffer (old buf %d kept)"):format(meta.profile, bufnr))
+    notify(("restarted profile '%s' in a new buffer%s (old buf %d kept)"):format(
+      meta.profile,
+      killed and " after stopping the old process" or "",
+      bufnr
+    ))
   end
   return new_bufnr
 end
@@ -541,13 +593,20 @@ function M.kill()
     notify("agent job is not running", vim.log.levels.WARN)
     return false
   end
-  vim.fn.jobstop(meta.job_id)
+  -- 主动 kill 同样保留 Buffer（close_on_exit 不该把输出一起删掉）
+  intentional_stops[bufnr] = true
+  local ok, err = pcall(vim.fn.jobstop, meta.job_id)
+  if not ok then
+    intentional_stops[bufnr] = nil
+    notify("failed to stop the agent job: " .. tostring(err), vim.log.levels.ERROR)
+    return false
+  end
   return true
 end
 
 ---向 Agent Buffer 发送文本（E5 决策：chansend + 多行时 bracketed paste）。
 ---@param text string
----@param opts? { bufnr?: integer }
+---@param opts? { bufnr?: integer, submit?: boolean } submit 为 true 时末尾补回车（直接提交）
 ---@return boolean
 function M.send(text, opts)
   opts = opts or {}
@@ -571,6 +630,10 @@ function M.send(text, opts)
     data = "\27[200~" .. text .. "\27[201~"
   else
     data = text
+  end
+  if opts.submit then
+    -- 回车放在 bracketed paste 结束符之后：是真正的「提交」，不会被当成粘贴内容
+    data = data .. "\r"
   end
   vim.fn.chansend(meta.job_id, data)
   return true
@@ -616,18 +679,23 @@ end
 
 ---把滚轮事件转发给 Agent（Normal 模式下让 Agent 滚自己的历史，E7）。
 ---@param dir "up"|"down"
----@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer, send?: string }
+---@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer, send?: string, silent?: boolean }
 ---@return boolean
 function M.scroll(dir, opts)
   opts = opts or {}
   local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
   local meta = state.get(bufnr)
   if not meta or not meta.job_id then
-    notify("buffer is not an agent buffer", vim.log.levels.WARN)
+    if not opts.silent then
+      notify("buffer is not an agent buffer", vim.log.levels.WARN)
+    end
     return false
   end
   if meta.status ~= "running" then
-    notify("agent job is not running", vim.log.levels.WARN)
+    -- j/k / 滚轮是高频键：Agent 已退出时静默交回原生移动，别每按一次刷一条通知。
+    if not opts.silent then
+      notify("agent job is not running", vim.log.levels.WARN)
+    end
     return false
   end
   if dir ~= "up" and dir ~= "down" then
@@ -666,20 +734,24 @@ local function target_agent_bufnr()
 end
 
 ---发送当前行（在普通 Buffer 中调用，发送到目标 Agent Buffer）。
+---@param opts? { submit?: boolean }
 ---@return boolean
-function M.send_line()
+function M.send_line(opts)
+  opts = opts or {}
   local target = target_agent_bufnr()
   if not target then
     notify("no running agent buffer to send to", vim.log.levels.WARN)
     return false
   end
   local line = vim.api.nvim_get_current_line()
-  return M.send(line, { bufnr = target })
+  return M.send(line, { bufnr = target, submit = opts.submit })
 end
 
 ---发送 Visual 选区（在普通 Buffer 中调用，发送到目标 Agent Buffer）。
+---@param opts? { submit?: boolean }
 ---@return boolean
-function M.send_visual()
+function M.send_visual(opts)
+  opts = opts or {}
   local target = target_agent_bufnr()
   if not target then
     notify("no running agent buffer to send to", vim.log.levels.WARN)
@@ -699,12 +771,138 @@ function M.send_visual()
     return false
   end
   local lines = vim.fn.getregion(start, finish, { type = mode })
-  return M.send(table.concat(lines, "\n"), { bufnr = target })
+  return M.send(table.concat(lines, "\n"), { bufnr = target, submit = opts.submit })
+end
+
+---`:AgentBufferSend` 的实现：发送参数文本；给 range 时发送行范围；bang 表示回车提交。
+---@param args string 命令参数（`opts.args`，保留原始空格）
+---@param cmd? table `nvim_create_user_command` 的 opts（用 range / bang）
+---@return boolean
+function M.send_command(args, cmd)
+  cmd = cmd or {}
+  local target = target_agent_bufnr()
+  if not target then
+    notify("no running agent buffer to send to", vim.log.levels.WARN)
+    return false
+  end
+  local text = args or ""
+  if cmd.range and cmd.range > 0 then
+    text = table.concat(vim.api.nvim_buf_get_lines(0, cmd.line1 - 1, cmd.line2, false), "\n")
+  end
+  if text == "" then
+    notify("nothing to send (pass text or use a range)", vim.log.levels.WARN)
+    return false
+  end
+  return M.send(text, { bufnr = target, submit = cmd.bang == true })
+end
+
+---当前 Buffer 是否为 Agent Buffer（只读判断，供用户插件/状态栏使用）。
+---@param bufnr? integer 缺省为当前 Buffer
+---@return boolean
+function M.is_agent_buffer(bufnr)
+  return state.get(bufnr or vim.api.nvim_get_current_buf()) ~= nil
+end
+
+---列出仍有效的 Agent Buffer（只读快照，不暴露内部状态表）。
+---@return { bufnr: integer, profile: string, job_id: integer, status: string, exit_code: integer?, cwd: string?, started_at: number? }[]
+function M.list()
+  state.prune()
+  local out = {}
+  for bufnr, info in pairs(state.buffers) do
+    if vim.api.nvim_buf_is_valid(bufnr) then
+      out[#out + 1] = {
+        bufnr = bufnr,
+        profile = info.profile,
+        job_id = info.job_id,
+        status = info.status,
+        exit_code = info.exit_code,
+        cwd = info.cwd,
+        started_at = info.started_at,
+      }
+    end
+  end
+  table.sort(out, function(a, b)
+    return (a.started_at or 0) < (b.started_at or 0)
+  end)
+  return out
+end
+
+---终端 Buffer 尾部的可见文本（最近 60 行，够覆盖一屏 TUI）。
+---只读末尾窗口，避免 scrollback 很大时每次轮询都整段拷贝。
+---@param bufnr integer
+---@return string
+local function screen_tail(bufnr)
+  local total = vim.api.nvim_buf_line_count(bufnr)
+  return table.concat(vim.api.nvim_buf_get_lines(bufnr, math.max(0, total - 60), total, false), "\n")
+end
+
+---等待发送的 timer：bufnr -> timer id（同一 Buffer 只保留一个，避免重复发路径）。
+local ready_timers = {}
+
+---等 Agent 显示出首屏（或匹配 profile.ready_pattern）后再发送文本。
+---固定 sleep 不可靠：claude/codex 冷启动常超过 400ms，发早了会落进还没进入 raw mode 的 TUI 而丢失。
+---轮询用 Neovim timer：至少等 ready_delay_ms，期间出现内容（或匹配 ready_pattern）就发，最多等到
+---ready_timeout_ms 强制发送（Agent 可能不打印任何东西也已经在等输入）。
+---@param bufnr integer
+---@param text string
+---@param submit? boolean
+local function send_when_ready(bufnr, text, submit)
+  local uv = vim.uv or vim.loop
+  local opts = config.options
+  local profile_name = (state.get(bufnr) or {}).profile
+  local profile = profile_name and opts.profiles[profile_name] or {}
+  local pattern = profile.ready_pattern
+  -- 非法 Lua pattern 会让 timer 每 60ms 抛一次错，而且永远发不出去（stop() 执行不到）。
+  -- 启动前先校验一次，非法就退化成「无 pattern」并提示用户。
+  if pattern ~= nil and not pcall(string.find, "", pattern) then
+    notify(
+      ("profile '%s' 的 ready_pattern 不是合法 Lua pattern，已忽略: %s"):format(
+        tostring(profile_name),
+        tostring(pattern)
+      ),
+      vim.log.levels.WARN
+    )
+    pattern = nil
+  end
+  local min_delay = opts.ready_delay_ms or 150
+  local timeout = opts.ready_timeout_ms or 4000
+  local started = uv.now()
+
+  local function stop()
+    local id = ready_timers[bufnr]
+    if id then
+      pcall(vim.fn.timer_stop, id)
+      ready_timers[bufnr] = nil
+    end
+  end
+
+  stop()
+  ready_timers[bufnr] = vim.fn.timer_start(60, function()
+    local meta = state.get(bufnr)
+    local alive = meta and meta.status == "running" and vim.api.nvim_buf_is_valid(bufnr)
+    local elapsed = uv.now() - started
+    local ready = false
+    if elapsed >= min_delay then
+      local tail = alive and screen_tail(bufnr) or ""
+      -- 有 ready_pattern 就精确匹配；否则只要有实际内容（非空白）就算首屏已出。
+      if pattern then
+        ready = tail:find(pattern) ~= nil
+      else
+        ready = tail:find("%S") ~= nil
+      end
+    end
+    if not alive or ready or elapsed >= timeout then
+      stop()
+      if alive then
+        M.send(text, { bufnr = bufnr, submit = submit })
+      end
+    end
+  end, { ["repeat"] = -1 })
 end
 
 ---在垂直分屏中打开 Agent，并把当前文件路径作为上下文发送给 Agent（不带行号）。
 ---注意：插件只发送文本，具体如何处理由 Agent 决定（pi 等可据此定位文件）。
----@param opts? { profile?: string }
+---@param opts? { profile?: string, submit?: boolean }
 ---@return integer|nil
 function M.open_current_file(opts)
   opts = opts or {}
@@ -714,13 +912,8 @@ function M.open_current_file(opts)
     return nil
   end
   if file and file ~= "" then
-    -- 等 Agent 起来再发送上下文（只发路径，不带行号）
-    vim.defer_fn(function()
-      local meta = state.get(bufnr)
-      if vim.api.nvim_buf_is_valid(bufnr) and meta and meta.status == "running" then
-        M.send(file, { bufnr = bufnr })
-      end
-    end, 400)
+    -- 等 Agent 打出首屏再发上下文（只发路径，不带行号）
+    send_when_ready(bufnr, file, opts.submit)
   end
   return bufnr
 end
@@ -730,6 +923,7 @@ function M.setup(opts)
   -- E1：checktime 需要目标 Buffer 的 autoread 开启才会真正重载（否则只触发 FileChangedShell）。
   vim.o.autoread = true
   ensure_cleanup_wired()
+  state.prune()
 end
 
 return M

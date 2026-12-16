@@ -54,14 +54,22 @@ ok(not alive(j1), "job 1 stopped after kill")
 ok(alive(j2), "job 2 still running (independent)")
 ok(vim.b[b2].agent_buffer.status == "running", "instance 2 status still running")
 
--- 3) restart 旧 Buffer 保持，新 Buffer 运行
+-- 3) restart 默认先停掉旧进程，再在新 Buffer 里启动；旧 Buffer 保留（可回看）
 vim.api.nvim_set_current_buf(b2)
 local old_b2 = b2
 local new_b = ab.restart()
 ok(new_b ~= nil and new_b ~= old_b2, "restart returns a new buffer")
 ok(vim.api.nvim_buf_is_valid(old_b2), "old buffer still valid after restart")
 ok(vim.b[new_b].agent_buffer and vim.b[new_b].agent_buffer.status == "running", "new buffer running after restart")
-ok(alive(j2), "restart did not kill the old instance's job (new job is separate)")
+vim.wait(1500, function() return not alive(j2) end, 50)
+ok(not alive(j2), "restart stops the old process by default")
+
+-- 3b) kill_old = false：保留当前进程（等同 :AgentBufferNew），不会变成「同时开两个」
+vim.api.nvim_set_current_buf(new_b)
+local j_new = vim.b[new_b].agent_buffer.job_id
+local extra_b = ab.restart({ kill_old = false })
+ok(extra_b ~= nil and extra_b ~= new_b, "restart(kill_old=false) still returns a new buffer")
+ok(alive(j_new), "restart(kill_old=false) keeps the current process running")
 
 -- 4) 强制删除运行中的 Agent Buffer（E4）：不报错，状态被清理，job 被杀
 local b3 = ab.open("long")
@@ -73,8 +81,8 @@ vim.wait(1500, function() return not alive(j3) end, 50)
 ok(not alive(j3), "forced delete killed the job")
 ok(state.get(b3) == nil, "state entry cleaned up after forced delete")
 
--- 5) 清理所有剩余 Agent Buffer（b2 / new_b 仍在运行），全局 focus 监听应关闭
-for _, b in ipairs({ b2, new_b }) do
+-- 5) 清理所有剩余 Agent Buffer（b2 / new_b / extra_b 仍在运行），全局 focus 监听应关闭
+for _, b in ipairs({ b2, new_b, extra_b }) do
   if vim.api.nvim_buf_is_valid(b) then
     pcall(vim.api.nvim_buf_delete, b, { force = true })
   end
