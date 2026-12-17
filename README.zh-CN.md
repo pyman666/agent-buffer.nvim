@@ -156,9 +156,14 @@ profiles = {
     input_marker = "┃",               -- 光标行、光标左侧没有它 => 弹窗
     dialog_hint = "esc to close",      -- 底部 5 行非空行出现 => 弹窗（不分大小写）
     dialog_pattern = "\n>[^\n]*\n",    -- 可见文本（行间 "\n" 连接）匹配该 Lua pattern => 弹窗
+    scroll_send = "arrow",            -- j/k 到 buffer 边界后转发什么（page/arrow/sgr/x10/opencode_line）
   },
 }
 ```
+
+Lua pattern 在打开 Buffer 时就校验：写错的 `dialog_pattern` / `ready_pattern` 会被丢弃并提示，
+而不是每按一次 `<Esc>` 都报错；`:checkhealth agent-buffer` 会把它们列出来（包括拼错的 profile
+字段名——那些本来只会安静失效）。
 
 没识别出弹窗时，可把 `<Plug>(AgentBufferSendEsc)`（Terminal Mode）绑到某个键，手动发 `<Esc>`。
 设 `map_esc = false` 恢复原生行为（用 `<C-\><C-n>` 或 `<Plug>(AgentBufferTermNormal)` 退出）。
@@ -174,7 +179,7 @@ profiles = {
 | `:AgentBufferKill` | 终止当前 Buffer 的进程 |
 
 `:AgentBuffer` 与 `:AgentBufferNew` 都支持 profile 名补全（内置 + 自定义）。`send` 系列会发给当前
-Agent Buffer；在普通 Buffer 中调用时发给最近的一个运行中 Agent。
+Agent Buffer；在普通 Buffer 中调用时发给**最近聚焦**的那个运行中 Agent（没有记录则回退到最近启动的）。
 `:AgentBufferRestart` 会**先**确认该 profile 的命令可运行，再停旧进程——配置坏了也不会让你手上什么都不剩。
 
 `<C-\><C-n>` 离开 Terminal Mode（原生行为）。隐藏/关闭 Window **不会**停止进程（`bufhidden=hide`）。
@@ -190,8 +195,8 @@ ab.restart()                       -- 重启当前 profile（新建 Buffer，保
 ab.restart({ kill_old = false })   -- 保留正在运行的进程，只再开一个
 ab.kill()                          -- 终止当前 Agent Buffer 的进程
 ab.send(text, { bufnr, submit })   -- 发送文本（多行自动用 bracketed paste）；submit = true 额外按回车
-ab.send_line({ submit })           -- 发送当前行到目标 Agent Buffer
-ab.send_visual({ submit })         -- 发送 Visual 选区到目标 Agent Buffer
+ab.send_line({ submit, profile })  -- 发送当前行到目标 Agent Buffer
+ab.send_visual({ submit, profile })-- 发送 Visual 选区到目标 Agent Buffer
 ab.send_command("text", opts)      -- :AgentBufferSend 的底层实现
 ab.open_current_file()             -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
 ab.scroll("up", { silent })        -- 把滚轮事件转发给 Agent（滚动其自身历史）
@@ -201,7 +206,7 @@ ab.list()                          -- 快照：{ bufnr, profile, job_id, status,
 ```
 
 `send_line` / `send_visual` 默认**不**提交（选区先粘进 Agent 输入框，问题自己写完再回车）；想一步到位传
-`submit = true`。
+`submit = true`。同时开了多个 Agent 时，传 `profile = "claude"` 可定向发送。
 
 ## `<Plug>` 映射（用户自行绑定按键，插件不内置 keymap）
 
@@ -256,7 +261,7 @@ if wk_ok then
   wk.add(spec)
 end
 
--- 发送类用 <Plug>（agent 无关，发给当前/最近运行的 Agent）
+-- 发送类用 <Plug>（agent 无关，发给当前/最近聚焦的运行中 Agent）
 vim.keymap.set("x", "<leader>aa", "<Plug>(AgentBufferSendVisual)", { remap = true })
 ```
 
@@ -315,8 +320,9 @@ tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东�
   `<ScrollWheelDown>` 转发给 Agent（用 `chansend` 发 SGR 鼠标滚轮序列），滚轮就能滚动 Agent 自己的
   历史，无需切回 Terminal Mode。设为 `false` 可关闭。
 - **`normal_scroll_keys = true`（默认）**：`j` / `k` 在终端 buffer 内仍逐行移动；到 buffer 首尾后才转发
-  给 Agent。OpenCode 自动使用单行滚动快捷键；其他 Agent 使用 `normal_scroll_send`。可用
-  `normal_scroll_keys_send` 覆盖，或将 `normal_scroll_keys` 设为 `false` 恢复原生 `j` / `k`。
+  给 Agent。Agent 用 profile 里的 `scroll_send` 声明自己的滚动键（内置 `opencode` 就声明了）；
+  其余 Agent 使用 `normal_scroll_send`。可用 `normal_scroll_keys_send` 覆盖，或将
+  `normal_scroll_keys` 设为 `false` 恢复原生 `j` / `k`。
 - **也有效**：留在 Terminal Mode（别按 `<Esc>`，保持 `i`）用滚轮——那里 Neovim 原生就会把鼠标事件
   透传给 Agent。
 - **codex 用户**：给 profile 加 `--no-alt-screen`（如 `{ "codex", "--no-alt-screen" }`），codex 会以

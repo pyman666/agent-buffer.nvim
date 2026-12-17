@@ -162,9 +162,14 @@ profiles = {
     input_marker = "┃",               -- dialog when this is not left of the cursor on its line
     dialog_hint = "esc to close",      -- dialog when found in the bottom 5 non-empty lines (case-insensitive)
     dialog_pattern = "\n>[^\n]*\n",    -- dialog when this Lua pattern matches the visible text ("\n"-joined)
+    scroll_send = "arrow",            -- what j/k forward at the buffer edge (page/arrow/sgr/x10/opencode_line)
   },
 }
 ```
+
+Patterns are validated when the buffer is opened: a broken `dialog_pattern` / `ready_pattern` is dropped with a
+warning instead of throwing on every `<Esc>`, and `:checkhealth agent-buffer` lists it (along with misspelled
+profile keys, which are otherwise silently ignored).
 
 If a dialog is not recognized, map `<Plug>(AgentBufferSendEsc)` (Terminal Mode) to send `<Esc>` manually.
 Set `map_esc = false` to restore native behavior (leave with `<C-\><C-n>` or `<Plug>(AgentBufferTermNormal)`).
@@ -180,7 +185,8 @@ Set `map_esc = false` to restore native behavior (leave with `<C-\><C-n>` or `<P
 | `:AgentBufferKill` | Terminate the current buffer's process |
 
 `profile` completes from the built-in and your own profiles on both `:AgentBuffer` and `:AgentBufferNew`.
-`send`-type commands target the current Agent buffer, or the most recent running one when called from a normal buffer.
+`send`-type commands target the current Agent buffer; when called from a normal buffer they go to the
+**most recently focused** running Agent (falling back to the most recently started one).
 `:AgentBufferRestart` checks that the profile's command is runnable **before** stopping the old process, so a
 broken profile never leaves you with nothing running.
 
@@ -198,8 +204,8 @@ ab.restart()                      -- restart the current profile (new buffer, ol
 ab.restart({ kill_old = false })  -- keep the running process instead of stopping it first
 ab.kill()                         -- terminate the current Agent buffer's process
 ab.send(text, { bufnr, submit })  -- send text (multi-line uses bracketed paste); submit = true presses Enter
-ab.send_line({ submit })          -- send the current line to the target Agent buffer
-ab.send_visual({ submit })        -- send the Visual selection to the target Agent buffer
+ab.send_line({ submit, profile })   -- send the current line to the target Agent buffer
+ab.send_visual({ submit, profile }) -- send the Visual selection to the target Agent buffer
 ab.send_command("text", opts)     -- backing implementation of :AgentBufferSend
 ab.open_current_file()            -- open an Agent in a vertical split and send the current file path as context
 ab.scroll("up", { silent })       -- forward a mouse-wheel event to the Agent (scroll its own history)
@@ -210,6 +216,7 @@ ab.list()                         -- snapshot: { bufnr, profile, job_id, status,
 
 `send_line` / `send_visual` default to *not* submitting (the selection is pasted into the Agent's input, you
 write the question and press Enter yourself); pass `submit = true` to send and submit in one go.
+With several Agents running, pass `profile = "claude"` to address one of them explicitly.
 
 ## `<Plug>` mappings (bind your own keys; the plugin ships no keymaps)
 
@@ -265,7 +272,7 @@ if wk_ok then
   wk.add(spec)
 end
 
--- Send-type actions use <Plug> (agent-agnostic; goes to the current/most recent running Agent)
+-- Send-type actions use <Plug> (agent-agnostic; goes to the current / most recently focused running Agent)
 vim.keymap.set("x", "<leader>aa", "<Plug>(AgentBufferSendVisual)", { remap = true })
 ```
 
@@ -329,9 +336,10 @@ Two separate things are going on, and they may have different causes:
   `<ScrollWheelDown>` to the Agent (as SGR mouse-wheel sequences via `chansend`), so the wheel scrolls the
   Agent's own history without leaving Normal Mode. Set it to `false` to disable.
 - **`normal_scroll_keys = true` (default)**: `j` / `k` still move line by line in the terminal buffer;
-  at the buffer's start/end, further movement is forwarded to the Agent. OpenCode uses its one-line
-  scroll bindings automatically; other Agents use `normal_scroll_send`. Set `normal_scroll_keys_send`
-  to override or `normal_scroll_keys = false` to keep native `j` / `k` behavior everywhere.
+  at the buffer's start/end, further movement is forwarded to the Agent. Agents declare their own bindings
+  via `scroll_send` in the profile (the built-in `opencode` profile does); other Agents use
+  `normal_scroll_send`. Set `normal_scroll_keys_send` to override or `normal_scroll_keys = false` to keep
+  native `j` / `k` behavior everywhere.
 - **Also works**: stay in Terminal Mode (don't press `<Esc>`; keep `i`) and use the wheel — Neovim passes
   mouse events through there natively.
 - **codex users**: pass `--no-alt-screen` (e.g. profile `{ "codex", "--no-alt-screen" }`) — codex then runs

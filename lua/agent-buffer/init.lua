@@ -56,8 +56,14 @@ local function wire_window_options()
   local group = vim.api.nvim_create_augroup("agent_buffer_window_options", { clear = true })
   vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "TermEnter", "TermLeave" }, {
     group = group,
-    callback = function()
+    callback = function(ev)
       sync_sidescrolloff(vim.api.nvim_get_current_win())
+      -- 记下最近聚焦的 Agent Buffer：在普通 Buffer 里发送时优先给它，
+      -- 而不是按 started_at 取「最近启动」那个（同时跑两个 Agent 时两者常常不同）。
+      local buf = ev.buf or vim.api.nvim_get_current_buf()
+      if buf and state.get(buf) then
+        state.focus(buf)
+      end
     end,
     desc = "Keep agent terminal cursor visible without changing other buffers",
   })
@@ -94,6 +100,37 @@ end
 
 local function notify(msg, level)
   vim.notify("agent-buffer: " .. msg, level or vim.log.levels.INFO)
+end
+
+---Lua pattern 是否合法。非法 pattern 会在每次匹配时抛错（而不是安静不匹配）。
+---@param pattern any
+---@return boolean
+local function is_valid_pattern(pattern)
+  return type(pattern) == "string" and pcall(string.find, "", pattern) ~= false
+end
+
+---发字节给 Agent job。job 可能刚好在状态检查之后退出，chansend 会返回 0 或抛错，
+---所以不能不看返回值就当发成功了。
+---@param job_id integer
+---@param data string
+---@param opts? { silent?: boolean }
+---@return boolean
+local function chansend(job_id, data, opts)
+  opts = opts or {}
+  local ok, sent = pcall(vim.fn.chansend, job_id, data)
+  if not ok then
+    if not opts.silent then
+      notify("failed to send to the agent: " .. tostring(sent), vim.log.levels.ERROR)
+    end
+    return false
+  end
+  if type(sent) ~= "number" or sent <= 0 then
+    if not opts.silent then
+      notify("agent is not accepting input (it may have just exited)", vim.log.levels.WARN)
+    end
+    return false
+  end
+  return true
 end
 
 local function set_buffer_meta(bufnr, meta)
@@ -263,6 +300,11 @@ local function start_job_in_buffer(bufnr, profile_name)
     started_at = vim.uv and vim.uv.now() or (os.time() * 1000),
   }
   set_buffer_meta(bufnr, meta)
+  -- 刚开出来的 Agent 就是当前 Buffer：直接记为最近聚焦（本次 BufEnter 发生时
+  -- 状态还没写入，光靠 autocmd 会漏掉第一个）。
+  if vim.api.nvim_get_current_buf() == bufnr then
+    state.focus(bufnr)
+  end
 
   -- 便于辨认的 Buffer 名称（保持 buftype=terminal；改名不影响终端 job / TermClose）。
   -- tabline 只显示最后一段，所以末段用 profile 名；同名 Buffer 已存在时依次用 -2、-3…
@@ -292,6 +334,7 @@ local function ensure_cleanup_wired()
       local bufnr = ev.buf
       if state.get(bufnr) then
         refresh.disable(bufnr)
+        intentional_stops[bufnr] = nil
         state.clear(bufnr)
         refresh.maybe_shutdown()
       end
@@ -351,6 +394,30 @@ local function as_list(v)
     return v
   end
   return nil
+end
+
+---过滤出合法的 Lua pattern；非法项剔除并提示，否则每次 <Esc> 都抛一次 Lua 错。
+---@param patterns string|string[]|nil
+---@param profile_name string
+---@param field string
+---@return table|nil
+local function valid_patterns(patterns, profile_name, field)
+  local list = as_list(patterns)
+  if not list then
+    return nil
+  end
+  local out = {}
+  for _, p in ipairs(list) do
+    if is_valid_pattern(p) then
+      out[#out + 1] = p
+    else
+      notify(
+        ("profile '%s' 的 %s 不是合法 Lua pattern，已忽略: %s"):format(profile_name, field, tostring(p)),
+        vim.log.levels.WARN
+      )
+    end
+  end
+  return #out > 0 and out or nil
 end
 
 local function cursor_in_input_box(markers)
@@ -419,7 +486,9 @@ local function wire_term_esc(bufnr, profile_name)
   local profile = config.options.profiles[profile_name] or {}
   local markers = as_list(profile.input_marker)
   local hints = as_list(profile.dialog_hint)
-  local patterns = as_list(profile.dialog_pattern)
+  -- 非法 Lua pattern 会让每次按 <Esc> 都抛一次错（screen_matches 里直接 find）：
+  -- 在这里就先校验，非法项剔除并提示，降级成其它判据。
+  local patterns = valid_patterns(profile.dialog_pattern, profile_name, "dialog_pattern")
   local smart = markers or hints or patterns
 
   local rhs = "<C-\\><C-n>"
@@ -500,8 +569,11 @@ local function wire_normal_scroll(bufnr)
 
       local send = config.options.normal_scroll_keys_send
       if send == "auto" then
+        -- 由 profile 自己声明（内置 opencode 用它的单行滚动键）；没声明就回落到
+        -- normal_scroll_send。不按 profile 名硬编码，用户改名/自定义也不失效。
         local meta = state.get(bufnr)
-        send = meta and meta.profile == "opencode" and "opencode_line" or nil
+        local profile = (meta and meta.profile and config.options.profiles[meta.profile]) or {}
+        send = profile.scroll_send
       end
       -- Page/arrow input needs no coordinates; mouse protocols use the Agent window grid.
       local col, row = 1, 1
@@ -675,8 +747,8 @@ end
 
 ---向 Agent Buffer 发送文本（E5 决策：chansend + 多行时 bracketed paste）。
 ---@param text string
----@param opts? { bufnr?: integer, submit?: boolean } submit 为 true 时末尾补回车（直接提交）
----@return boolean
+---@param opts? { bufnr?: integer, submit?: boolean, silent?: boolean } submit 为 true 时末尾补回车（直接提交）
+---@return boolean 真正送出去了才为 true（job 刚好退出时 chansend 会失败）
 function M.send(text, opts)
   opts = opts or {}
   local bufnr = opts.bufnr or vim.api.nvim_get_current_buf()
@@ -704,8 +776,7 @@ function M.send(text, opts)
     -- 回车放在 bracketed paste 结束符之后：是真正的「提交」，不会被当成粘贴内容
     data = data .. "\r"
   end
-  vim.fn.chansend(meta.job_id, data)
-  return true
+  return chansend(meta.job_id, data, { silent = opts.silent })
 end
 
 ---构造「滚动」转义序列（E7：Normal 模式下转发给 Agent，让 Agent 滚自己的历史）。
@@ -775,8 +846,7 @@ function M.scroll(dir, opts)
   local row = opts.row or 1
   local count = opts.count or 1
   local data = M.wheel_sequence(dir, col, row, count, opts.send)
-  vim.fn.chansend(meta.job_id, data)
-  return true
+  return chansend(meta.job_id, data, { silent = opts.silent })
 end
 
 ---把一个裸 Esc 发给 Agent（关闭其弹窗/菜单；不退出 Terminal Mode）。
@@ -787,27 +857,50 @@ function M.send_esc(bufnr)
   if not meta or not meta.job_id or meta.status ~= "running" then
     return false
   end
-  vim.fn.chansend(meta.job_id, "\27")
-  return true
+  return chansend(meta.job_id, "\27")
 end
 
----目标 Agent Buffer：当前 Buffer 若是 Agent Buffer 则用它，否则取最近运行中的。
+---目标 Agent Buffer：显式 profile > 当前 Buffer > 最近聚焦过的 > 最近启动的。
+---「最近聚焦」比「最近启动」更符合直觉：同时跑两个 Agent 时，从普通 Buffer 发送
+---应该发给刚才在用的那个，而不是更早/更晚启动的那个。
+---@param opts? { profile?: string }
 ---@return integer|nil
-local function target_agent_bufnr()
+local function target_agent_bufnr(opts)
+  opts = opts or {}
+  local function running(bufnr)
+    local meta = bufnr and state.get(bufnr)
+    return meta ~= nil
+      and meta.status == "running"
+      and meta.job_id ~= nil
+      and vim.api.nvim_buf_is_valid(bufnr)
+  end
   local cur = vim.api.nvim_get_current_buf()
-  local meta = state.get(cur)
-  if meta and meta.job_id and meta.status == "running" then
+  if opts.profile then
+    if running(cur) and state.get(cur).profile == opts.profile then
+      return cur
+    end
+    local focused = state.last_focused()
+    if running(focused) and state.get(focused).profile == opts.profile then
+      return focused
+    end
+    return state.find_latest_alive(opts.profile)
+  end
+  if running(cur) then
     return cur
+  end
+  local focused = state.last_focused()
+  if running(focused) then
+    return focused
   end
   return state.find_latest_alive_any()
 end
 
 ---发送当前行（在普通 Buffer 中调用，发送到目标 Agent Buffer）。
----@param opts? { submit?: boolean }
+---@param opts? { submit?: boolean, profile?: string } profile 用于多 Agent 场景定向发送
 ---@return boolean
 function M.send_line(opts)
   opts = opts or {}
-  local target = target_agent_bufnr()
+  local target = target_agent_bufnr(opts)
   if not target then
     notify("no running agent buffer to send to", vim.log.levels.WARN)
     return false
@@ -817,11 +910,11 @@ function M.send_line(opts)
 end
 
 ---发送 Visual 选区（在普通 Buffer 中调用，发送到目标 Agent Buffer）。
----@param opts? { submit?: boolean }
+---@param opts? { submit?: boolean, profile?: string }
 ---@return boolean
 function M.send_visual(opts)
   opts = opts or {}
-  local target = target_agent_bufnr()
+  local target = target_agent_bufnr(opts)
   if not target then
     notify("no running agent buffer to send to", vim.log.levels.WARN)
     return false
@@ -923,7 +1016,7 @@ local function send_when_ready(bufnr, text, submit)
   local pattern = profile.ready_pattern
   -- 非法 Lua pattern 会让 timer 每 60ms 抛一次错，而且永远发不出去（stop() 执行不到）。
   -- 启动前先校验一次，非法就退化成「无 pattern」并提示用户。
-  if pattern ~= nil and not pcall(string.find, "", pattern) then
+  if pattern ~= nil and not is_valid_pattern(pattern) then
     notify(
       ("profile '%s' 的 ready_pattern 不是合法 Lua pattern，已忽略: %s"):format(
         tostring(profile_name),

@@ -22,8 +22,15 @@ local focus_augroup = nil
 local debounce_ms = 200
 local flush_grace_ms = 600
 
-local function do_checktime()
-  vim.cmd.checktime()
+---checktime。timer 路径（防抖 / 补检）静默：本地 Buffer 已修改而 Agent 又写了盘时，
+---每次防抖都会刷一条 W12，甚至触发 hit-enter；focus 路径是用户主动操作，保留原生提示。
+---@param silent? boolean
+local function do_checktime(silent)
+  if silent then
+    vim.cmd("silent! checktime")
+  else
+    vim.cmd.checktime()
+  end
 end
 
 local function stop_timers(bufnr)
@@ -47,7 +54,9 @@ local function enable_focus_events()
   focus_augroup = vim.api.nvim_create_augroup("AgentBufferRefreshFocus", { clear = true })
   vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter", "FocusGained", "TermLeave" }, {
     group = focus_augroup,
-    callback = do_checktime,
+    callback = function()
+      do_checktime(false)
+    end,
   })
 end
 
@@ -89,7 +98,7 @@ function M.enable(bufnr, opts)
             return
           end
           t.debounce = nil
-          do_checktime()
+          do_checktime(true)
           if timers[bufnr] ~= t then
             return
           end
@@ -103,7 +112,7 @@ function M.enable(bufnr, opts)
               return
             end
             t.followup = nil
-            do_checktime()
+            do_checktime(true)
           end)
         end)
       end,

@@ -18,7 +18,9 @@ local function builtin_profiles()
       dialog_pattern = "\n[ \t]*\n>[^\n]*\n[ \t]*\n",
     },
     claude   = { cmd = { exe("claude") }, dialog_hint = { "Esc to close", "Esc to clear" } },
-    opencode = { cmd = { exe("opencode") }, input_marker = "┃" },
+    -- OpenCode 默认的单行滚动键（Ctrl+Alt+Y / Ctrl+Alt+E）：j/k 到 buffer 边界后用它们
+    -- 滚 Agent 自己的历史。用 profile 字段声明，不要在代码里按 profile 名硬编码。
+    opencode = { cmd = { exe("opencode") }, input_marker = "┃", scroll_send = "opencode_line" },
     codex    = { cmd = { exe("codex") }, dialog_hint = { "esc clear search/close", "esc back" } },
     copilot  = { cmd = { exe("copilot") }, input_marker = "┃" },
   }
@@ -29,7 +31,8 @@ M.defaults = {
   -- profiles 默认为内置常用 Agent（开箱即用）；setup 时与用户 profiles 深度合并
   -- （用户同名 profile 覆盖内置，用户新增的追加），见 setup。
   -- 单个 profile 字段：cmd（必填）/ cwd / env / clear_env；<Esc> 判定 input_marker /
-  -- dialog_hint / dialog_pattern；open_current_file 的首屏判据 ready_pattern（Lua pattern）。
+  -- dialog_hint / dialog_pattern；open_current_file 的首屏判据 ready_pattern（Lua pattern）；
+  -- normal_scroll_keys_send = "auto" 时 j/k 边界后的滚动输入用 profile.scroll_send。
   profiles = {},
   -- 默认 profile：nil 时 setup 会挑一个内置的（claude 优先，否则第一个），无需用户手写。
   default_profile = nil,
@@ -58,7 +61,8 @@ M.defaults = {
   -- gg/G 不做：Agent 内部历史位置无法从终端 buffer 得知。
   -- 设 false 可关闭（恢复 j/k 原生移动光标）。
   normal_scroll_keys = true,
-  -- j/k 到达 buffer 边界后的滚动输入；auto 对 OpenCode 使用其单行滚动快捷键，其余沿用 normal_scroll_send。
+  -- j/k 到达 buffer 边界后的滚动输入；auto = 用 profile.scroll_send（没声明则沿用
+  -- normal_scroll_send）。例如内置 opencode 声明了 scroll_send = "opencode_line"。
   -- 也可显式设为 "page"、"arrow"、"sgr"、"x10" 或 "opencode_line"。
   normal_scroll_keys_send = "auto",
   -- 转发给 Agent 的「滚动」用哪种字节序列。opencode/pi 实测对鼠标序列（sgr/x10）都无反应，
