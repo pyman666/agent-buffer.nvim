@@ -8,7 +8,7 @@
 </div>
 
 <div align="center">
-  <img src="https://img.shields.io/badge/Neovim-0.11%2B-57A143?logo=neovim&logoColor=white" alt="Neovim" />
+  <img src="https://img.shields.io/badge/Neovim-0.13%2B-57A143?logo=neovim&logoColor=white" alt="Neovim" />
   <img src="https://img.shields.io/badge/Lua-%E2%9C%93-2C2D72?logo=lua&logoColor=white" alt="Lua" />
   <img src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows&logoColor=white" alt="Windows" />
   <img src="https://img.shields.io/badge/macOS-%E2%9C%93-000000?logo=apple&logoColor=white" alt="macOS" />
@@ -40,14 +40,18 @@
 | 会话恢复 | 通过 `profiles` 传 CLI 自身参数 | tmux/zellij 后端 | `--resume` / `--continue` | `--continue` 参数 |
 | 依赖 | 零 | copilot LSP；可选 snacks.nvim、tmux/zellij、lsof | snacks.nvim（可选，增强终端） | plenary.nvim |
 | Windows | 一等公民（`.cmd`、E903） | 文档未涉及 | 仅 WSL | 文档未涉及 |
-| Neovim | 0.11+ | 0.11.2+ | 0.8+ | 0.7+ |
+| Neovim | 0.13+ | 0.11.2+ | 0.8+ | 0.7+ |
 
 四个插件可以同时安装，本插件不与它们冲突。
 
 ## 要求
 
-- Neovim **0.11+**（已在 0.12.6 验证）
+- Neovim **0.13+**（文件刷新依赖其由 filewatcher 驱动的 `autoread`）
 - 零外部依赖（仅 Neovim 内置 API）
+
+**从 0.13 之前的版本升级**：`refresh_debounce_ms` / `refresh_flush_grace_ms` 已删除，配过的请删掉
+（留着会被 `:checkhealth agent-buffer` 提示）。Neovim 0.12 及以下插件仍能加载，但文件变更不再自动重载。
+必须留在旧版本的话，用 `pre-0.13` 分支。
 
 ## 安装（lazy.nvim）
 
@@ -84,8 +88,6 @@ require("agent-buffer").setup({
 })
 ```
 
-> 插件会在 `setup` 时开启 `vim.o.autoread`（文件刷新需要 `checktime` 才会真正重载，见 E1）。
->
 > **光标**：`auto_insert = true` 时打开即进入 Terminal Mode，终端光标由终端自身管理
 > （TUI Agent 会把它放在自己的输入框）。Terminal-Normal 模式下按原生命令导航输出。
 
@@ -285,13 +287,14 @@ statusline、bufferline 等插件可基于这些自行集成。
 
 ## 文件变更检测
 
-- Agent 修改磁盘上的文件时，使用 `autoread` + `checktime` 刷新**已加载、`buftype==""`、未被修改**的 Buffer。
-- 触发来源：Agent 终端输出（`on_lines`，防抖）与 `WinEnter`/`BufEnter`/`FocusGained`/`TermLeave`。
-- 绝不强制重载；**已修改的 Buffer 不会被覆盖**（Neovim 原生行为）。
-- 不做文件系统轮询、不使用 watcher。
+这是 Neovim 0.13 的原生行为，插件不再额外实现：
 
-**已知局限**（实验 E1/E2 结论）：写盘发生在一次 `checktime` 的竞态窗口内可能漏一次，但会随后续
-`checktime` 收敛；Agent 写盘后**不再输出**且没有其它事件时，要等下一次 `checktime` 才刷新。
+- `'autoread'` 默认开启并由系统 filewatcher 事件驱动，Agent 在磁盘上改动的文件会自动重载。
+  插件没有定时器、没有 `checktime` 自动命令，也不自己建 watcher。
+- **已修改的 Buffer 不会被覆盖**：Neovim 会在每次磁盘文件变化时提示原生 `W12`，由你决定保留哪一份。
+- 仅作用于已加载的普通文件 Buffer（`buftype == ""`）；scratch / 终端 Buffer 不会重载。
+- 不投递 fs 事件的文件系统（部分网络挂载）会退回旧时机：在聚焦或 `:checktime` 时重载，而不是立即重载。
+- 重载等待期间 Neovim 会设置 `vim.bo.busy`，默认 statusline 会显示。
 
 ## 已知限制
 
@@ -328,12 +331,11 @@ tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东�
 - **codex 用户**：给 profile 加 `--no-alt-screen`（如 `{ "codex", "--no-alt-screen" }`），codex 会以
   inline 模式运行并保留终端 scrollback，Normal 模式的 `gg`/`k` 也能翻到更早输出。
 
-这**不是插件的 bug**，`scrollback` 选项也管不到（它管的是终端 buffer 自己的 scrollback）。详见
-`experiments/e7_scrollback_alt_screen.md`。
+这**不是插件的 bug**，`scrollback` 选项也管不到（它管的是终端 buffer 自己的 scrollback）。
 
 ## 实验记录
 
-`experiments/` 下有 E1–E7 的实验脚本与结论（E1 文件刷新、E2 触发策略、E3 Restart、E4 删除生命周期、E5 多行发送、E6 resize、E7 scrollback/备用屏）。
+`experiments/` 下是早期设计决策用的探测脚本（E1 文件刷新、E2 触发策略、E3 Restart、E4 删除生命周期、E5 多行发送、E6 resize、E7 scrollback/备用屏，以及后续补充的探测）。其中 E1/E2 针对 0.13 之前的 `checktime` 方案；0.13 起改用原生 `autoread`。
 
 ## 测试
 

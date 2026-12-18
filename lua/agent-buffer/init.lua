@@ -1,6 +1,5 @@
 local config = require("agent-buffer.config")
 local state = require("agent-buffer.state")
-local refresh = require("agent-buffer.refresh")
 
 local M = {}
 
@@ -204,10 +203,6 @@ end
 
 -- 进程退出后的统一处理（无论正常退出还是被强杀）。
 local function on_job_exit(bufnr, profile_name, code)
-  -- 最后一次补检：捕获 Agent 结束前/退出瞬间的写盘（进程退出即已 flush）。
-  pcall(vim.cmd.checktime)
-  refresh.disable(bufnr)
-
   -- 退出瞬间的状态：通知要用退出前的 started_at，可见性也要在关窗口前取。
   local prev = state.get(bufnr) or {}
   local displayed = vim.api.nvim_buf_is_valid(bufnr) and is_displayed(bufnr)
@@ -243,7 +238,6 @@ local function on_job_exit(bufnr, profile_name, code)
         end
         pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
         state.clear(bufnr)
-        refresh.maybe_shutdown()
       end)
     end
   else
@@ -251,7 +245,6 @@ local function on_job_exit(bufnr, profile_name, code)
     intentional_stops[bufnr] = nil
     state.clear(bufnr)
   end
-  refresh.maybe_shutdown()
 end
 
 local function agent_buffer_name(profile_name)
@@ -310,11 +303,6 @@ local function start_job_in_buffer(bufnr, profile_name)
   -- tabline 只显示最后一段，所以末段用 profile 名；同名 Buffer 已存在时依次用 -2、-3…
   pcall(vim.api.nvim_buf_set_name, bufnr, agent_buffer_name(profile_name))
 
-  refresh.enable(bufnr, {
-    debounce_ms = config.options.refresh_debounce_ms,
-    flush_grace_ms = config.options.refresh_flush_grace_ms,
-  })
-
   vim.api.nvim_exec_autocmds("User", {
     pattern = "AgentBufferOpen",
     data = { bufnr = bufnr, profile = profile_name, job_id = job_id, cwd = cwd },
@@ -333,10 +321,8 @@ local function ensure_cleanup_wired()
     callback = function(ev)
       local bufnr = ev.buf
       if state.get(bufnr) then
-        refresh.disable(bufnr)
         intentional_stops[bufnr] = nil
         state.clear(bufnr)
-        refresh.maybe_shutdown()
       end
     end,
   })
@@ -1082,8 +1068,13 @@ end
 
 function M.setup(opts)
   config.setup(opts)
-  -- E1：checktime 需要目标 Buffer 的 autoread 开启才会真正重载（否则只触发 FileChangedShell）。
-  vim.o.autoread = true
+  if vim.fn.has("nvim-0.13") == 0 then
+    vim.notify_once(
+      ("agent-buffer: requires Neovim 0.13+ (running %s); automatic file reload is unavailable")
+        :format(tostring(vim.version())),
+      vim.log.levels.WARN
+    )
+  end
   ensure_cleanup_wired()
   state.prune()
 end

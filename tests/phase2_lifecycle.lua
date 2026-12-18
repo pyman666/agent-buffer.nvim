@@ -81,47 +81,13 @@ vim.wait(1500, function() return not alive(j3) end, 50)
 ok(not alive(j3), "forced delete killed the job")
 ok(state.get(b3) == nil, "state entry cleaned up after forced delete")
 
--- 5) 清理所有剩余 Agent Buffer（b2 / new_b / extra_b 仍在运行），全局 focus 监听应关闭
+-- 5) 清理所有剩余 Agent Buffer（b2 / new_b / extra_b 仍在运行）
 for _, b in ipairs({ b2, new_b, extra_b }) do
   if vim.api.nvim_buf_is_valid(b) then
     pcall(vim.api.nvim_buf_delete, b, { force = true })
   end
 end
 vim.wait(500)
-local refresh = require("agent-buffer.refresh")
-ok(refresh.has_active() == false, "no active refresh listeners after all buffers cleaned")
-
--- 6) disable 幂等 / 无副作用（审计建议：跟踪并停止定时器）
-local refresh_buf = vim.api.nvim_create_buf(true, false)
-vim.api.nvim_set_current_buf(refresh_buf)
-refresh.enable(refresh_buf, { debounce_ms = 50 })
-ok(refresh.has_active(), "refresh active after enable")
-local ok1, err1 = pcall(refresh.disable, refresh_buf)
-ok(ok1, "disable succeeds" .. (err1 and (" (" .. tostring(err1) .. ")") or ""))
-local ok2, err2 = pcall(refresh.disable, refresh_buf) -- 再次调用应幂等
-ok(ok2, "disable is idempotent (second call no error)" .. (err2 and (" (" .. tostring(err2) .. ")") or ""))
-ok(not refresh.has_active(), "no active refresh after disabling the only buffer")
-
-local timer_start = vim.fn.timer_start
-local delays = {}
-vim.fn.timer_start = function(delay, ...)
-  delays[#delays + 1] = delay
-  return timer_start(delay, ...)
-end
-
-vim.api.nvim_buf_set_lines(refresh_buf, 0, -1, false, { "after disable" })
-ok(#delays == 0, "editing after disable does not schedule another refresh")
-
--- Disable and re-enable before on_lines gets an opportunity to detach.
-delays = {}
-refresh.enable(refresh_buf, { debounce_ms = 80 })
-refresh.disable(refresh_buf)
-refresh.enable(refresh_buf, { debounce_ms = 90 })
-vim.api.nvim_buf_set_lines(refresh_buf, 0, -1, false, { "after re-enable" })
-ok(vim.deep_equal(delays, { 90 }), "re-enabling uses one listener with the new debounce")
-vim.fn.timer_start = timer_start
-refresh.disable(refresh_buf)
-refresh.maybe_shutdown()
 
 if #failures == 0 then
   print(("Phase 2 lifecycle: ALL %d PASSED"):format(passed))
