@@ -49,9 +49,21 @@
 - Neovim **0.13+**（文件刷新依赖其由 filewatcher 驱动的 `autoread`）
 - 零外部依赖（仅 Neovim 内置 API）
 
+## 版本
+
+发布号形如 `0.<n>.<补丁>`，其中 `<n>` 跟随插件要求的 Neovim 代：
+
+| 系列 | 目标 | 分支 | 状态 |
+|---|---|---|---|
+| `0.13.x` | Neovim 0.13+（原生 `autoread`） | `main` | 主线 |
+| `0.12.x` | Neovim 0.11 / 0.12（`checktime` 刷新） | `pre-0.13` | 维护：只收 bug 修复 |
+
+提高最低 Neovim 版本属于破坏性变更，会开一个新系列、落到新分支上；`main` 永远跟最新系列，旧系列只出
+补丁版（`0.12.1`、`0.12.2`…），不再加新功能。用 lazy.nvim 钉版本可用 `tag = "v0.12.1"`（或
+`branch = "pre-0.13"`）。
+
 **从 0.13 之前的版本升级**：`refresh_debounce_ms` / `refresh_flush_grace_ms` 已删除，配过的请删掉
 （留着会被 `:checkhealth agent-buffer` 提示）。Neovim 0.12 及以下插件仍能加载，但文件变更不再自动重载。
-必须留在旧版本的话，用 `pre-0.13` 分支。
 
 ## 安装（lazy.nvim）
 

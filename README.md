@@ -51,9 +51,22 @@ All four can be installed side by side; nothing here conflicts with them.
 - Neovim **0.13+** (file refresh uses its filewatcher-driven `autoread`)
 - Zero external dependencies (Neovim built-in API only)
 
+## Versioning
+
+Releases are `0.<n>.<patch>`, where `<n>` tracks the Neovim generation the plugin targets:
+
+| Series | Targets | Branch | Status |
+|---|---|---|---|
+| `0.13.x` | Neovim 0.13+ (native `autoread`) | `main` | active |
+| `0.12.x` | Neovim 0.11 / 0.12 (`checktime` refresh) | `pre-0.13` | maintenance: bug fixes only |
+
+Raising the minimum Neovim is a breaking change: it starts a new series on a new branch, and `main` always tracks
+the newest one. Older series keep getting patch releases (`0.12.1`, `0.12.2`, …) but no new features. To pin a
+series with lazy.nvim, use `tag = "v0.12.1"` (or `branch = "pre-0.13"`).
+
 **Upgrading from a pre-0.13 release**: `refresh_debounce_ms` / `refresh_flush_grace_ms` are gone — delete them
 if you set them (`:checkhealth agent-buffer` warns about leftovers). On Neovim 0.12 and older the plugin still
-loads, but file changes no longer reload on their own. Staying on an older Neovim: use the `pre-0.13` branch.
+loads, but file changes no longer reload on their own.
 
 ## Installation (lazy.nvim)
 
