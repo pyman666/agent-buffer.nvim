@@ -50,10 +50,11 @@ function M.check()
   local health = vim.health
   health.start("agent-buffer")
 
-  if vim.fn.has("nvim-0.11") == 1 then
-    health.ok(("Neovim %s（需要 0.11+）"):format(tostring(vim.version())))
+  if vim.fn.has("nvim-0.13") == 1 then
+    health.ok(("Neovim %s（需要 0.13+）"):format(tostring(vim.version())))
   else
-    health.error(("需要 Neovim 0.11+，当前为 %s"):format(tostring(vim.version())))
+    -- 0.13 之前没有 runtime 的 plugin/autoread.lua，下面那段不再重复报同一个根因。
+    health.error(("需要 Neovim 0.13+，当前为 %s"):format(tostring(vim.version())))
   end
 
   if config.setup_done then
@@ -68,13 +69,26 @@ function M.check()
     health.warn("plugin/agent-buffer.lua 未加载：确认插件在 'runtimepath' 里，且没被 lazy 到首次打开才加载")
   end
 
-  if vim.o.autoread then
-    health.ok("'autoread' 已开启（Agent 写盘后 Buffer 才会重载）")
-  else
-    health.warn("'autoread' 关闭：Agent 写盘后不会自动重载；setup() 会把它打开")
+  -- 0.13 起 'autoread' 的 filewatcher 由 runtime 的 plugin/autoread.lua 提供：
+  -- -u NONE / --noplugin 时它不会加载，'autoread' 仍是 on，但 watcher 不存在。
+  if vim.fn.has("nvim-0.13") == 1 then
+    if vim.g.loaded_autoread == nil then
+      health.error("runtime 的 plugin/autoread.lua 未加载：文件变更不会自动重载（-u NONE / --noplugin？）")
+    elseif vim.o.autoread then
+      health.ok("'autoread' 已开启（文件变更由 0.13 的系统 filewatcher 驱动重载）")
+    else
+      health.warn("'autoread' 关闭：Agent 写盘后不会自动刷新 Buffer；:set autoread 打开")
+    end
   end
 
   local opts = config.options
+
+  -- 已删除的配置项：留着不会报错，只会静默失效，这里给一条提示。
+  for _, key in ipairs({ "refresh_debounce_ms", "refresh_flush_grace_ms" }) do
+    if opts[key] ~= nil then
+      health.warn(("配置项 %s 已移除：文件刷新改由 0.13 原生 autoread 负责，可以删掉"):format(key))
+    end
+  end
 
   health.start("profiles")
   local names = vim.tbl_keys(opts.profiles or {})

@@ -8,7 +8,7 @@
 </div>
 
 <div align="center">
-  <img src="https://img.shields.io/badge/Neovim-0.11%2B-57A143?logo=neovim&logoColor=white" alt="Neovim" />
+  <img src="https://img.shields.io/badge/Neovim-0.13%2B-57A143?logo=neovim&logoColor=white" alt="Neovim" />
   <img src="https://img.shields.io/badge/Lua-%E2%9C%93-2C2D72?logo=lua&logoColor=white" alt="Lua" />
   <img src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows&logoColor=white" alt="Windows" />
   <img src="https://img.shields.io/badge/macOS-%E2%9C%93-000000?logo=apple&logoColor=white" alt="macOS" />
@@ -42,14 +42,18 @@ plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, us
 | Session resume | the CLI's own flag via `profiles` | tmux/zellij backend | `--resume` / `--continue` | `--continue` argument |
 | Dependencies | none | copilot LSP; optional snacks.nvim, tmux/zellij, lsof | snacks.nvim (optional, enhanced terminal) | plenary.nvim |
 | Windows | first-class (`.cmd`, E903) | not covered in its docs | WSL only | not covered in its docs |
-| Neovim | 0.11+ | 0.11.2+ | 0.8+ | 0.7+ |
+| Neovim | 0.13+ | 0.11.2+ | 0.8+ | 0.7+ |
 
 All four can be installed side by side; nothing here conflicts with them.
 
 ## Requirements
 
-- Neovim **0.11+** (verified on 0.12.6)
+- Neovim **0.13+** (file refresh uses its filewatcher-driven `autoread`)
 - Zero external dependencies (Neovim built-in API only)
+
+**Upgrading from a pre-0.13 release**: `refresh_debounce_ms` / `refresh_flush_grace_ms` are gone — delete them
+if you set them (`:checkhealth agent-buffer` warns about leftovers). On Neovim 0.12 and older the plugin still
+loads, but file changes no longer reload on their own. Staying on an older Neovim: use the `pre-0.13` branch.
 
 ## Installation (lazy.nvim)
 
@@ -87,8 +91,6 @@ require("agent-buffer").setup({
 })
 ```
 
-> The plugin enables `vim.o.autoread` on `setup` (file refresh needs `checktime` to actually reload, see E1).
->
 > **Cursor**: with `auto_insert = true` the buffer opens straight into Terminal Mode; the terminal cursor is
 > managed by the terminal itself (the TUI Agent places it in its own input box). Navigate the output with
 > native commands in Terminal-Normal mode.
@@ -296,14 +298,16 @@ statusline, bufferline, and similar plugins can integrate based on these.
 
 ## File change detection
 
-- When an Agent edits files on disk, `autoread` + `checktime` refresh **loaded, `buftype==""`, unmodified** buffers.
-- Triggers: Agent terminal output (`on_lines`, debounced) and `WinEnter`/`BufEnter`/`FocusGained`/`TermLeave`.
-- Never force-reloads; **modified buffers are not overwritten** (native Neovim behavior).
-- No filesystem polling, no watchers.
+Native Neovim 0.13 behavior — the plugin adds nothing here:
 
-**Known limitations** (experiments E1/E2): a write landing inside a single `checktime` race window may be
-missed once but converges on a later `checktime`; if the Agent writes and then goes **silent** with no other
-event, the refresh waits for the next `checktime`.
+- `'autoread'` is on by default and driven by OS filewatcher events, so buffers the Agent edits on disk
+  reload on their own. The plugin keeps no timer, no `checktime` autocmd and no watcher of its own.
+- **Modified buffers are not overwritten**: Neovim shows its native `W12` warning each time the file
+  changes on disk, so you decide which version to keep.
+- Applies to loaded regular file buffers (`buftype == ""`); scratch/terminal buffers are not reloaded.
+- Filesystems that don't deliver fs events (some network mounts) fall back to the old timing: reload
+  on focus/`:checktime` rather than immediately.
+- While a reload is pending Neovim sets `vim.bo.busy`, which the default statusline shows.
 
 ## Known limitations
 
@@ -346,12 +350,13 @@ Two separate things are going on, and they may have different causes:
   inline and preserves terminal scrollback, so `gg`/`k` reach older output too.
 
 This is **not a plugin bug** and the `scrollback` option does not apply (it governs the terminal buffer's
-own scrollback). See `experiments/e7_scrollback_alt_screen.md`.
+own scrollback).
 
 ## Experiments
 
-`experiments/` holds the E1–E7 scripts and findings (E1 file refresh, E2 trigger strategy, E3 restart,
-E4 delete lifecycle, E5 multi-line send, E6 resize, E7 scrollback/alt-screen).
+`experiments/` holds the probe scripts used for earlier design decisions (E1 file refresh, E2 trigger
+strategy, E3 restart, E4 delete lifecycle, E5 multi-line send, E6 resize, E7 scrollback/alt-screen, and
+later probes). E1/E2 target the pre-0.13 `checktime` approach; 0.13 relies on native `autoread` instead.
 
 ## Testing
 

@@ -188,6 +188,54 @@ ok(joined_warnings:find("dialog_patter", 1, true) ~= nil, "health flags a misspe
 ok(joined_warnings:find("scroll_send", 1, true) ~= nil, "health flags an invalid profile scroll_send")
 ok(joined_warnings:find("normal_scroll_keys_send", 1, true) ~= nil, "health flags an invalid normal_scroll_keys_send")
 
+-- 6) health：0.13 的 autoread 前提（runtime plugin 是否加载）与已移除配置项的提示
+--    这一节同时锁住一个隐含契约：health 的「已移除」提示靠 config.options 保留未知键，
+--    哪天 setup 改成白名单过滤，下面的断言会先挂。
+ab.setup({ refresh_debounce_ms = 200, refresh_flush_grace_ms = 600 })
+local cfg = require("agent-buffer.config")
+ok(cfg.options.refresh_debounce_ms == 200 and cfg.options.refresh_flush_grace_ms == 600,
+  "setup keeps removed options in config.options (health warn depends on this)")
+
+local function capture_health()
+  local out = {}
+  local h = vim.health
+  local orig = { start = h.start, ok = h.ok, warn = h.warn, error = h.error, info = h.info }
+  h.start = function() end
+  h.ok = function(msg) out[#out + 1] = "ok " .. tostring(msg) end
+  h.warn = function(msg) out[#out + 1] = "warn " .. tostring(msg) end
+  h.error = function(msg) out[#out + 1] = "err " .. tostring(msg) end
+  h.info = function(msg) out[#out + 1] = "info " .. tostring(msg) end
+  local ran = pcall(health.check)
+  for k, v in pairs(orig) do
+    if v then
+      h[k] = v
+    end
+  end
+  return ran, table.concat(out, "\n")
+end
+
+local ran, health_out = capture_health()
+ok(ran, "health.check still runs with removed options in the config")
+ok(health_out:find("refresh_debounce_ms", 1, true) ~= nil, "health flags removed option refresh_debounce_ms")
+ok(health_out:find("refresh_flush_grace_ms", 1, true) ~= nil, "health flags removed option refresh_flush_grace_ms")
+
+-- '-u NONE' 下 runtime 的 plugin/autoread.lua 不会加载：'autoread' 仍是 on，但 watcher 不存在，
+-- 这时必须报 error，而不是因为 vim.o.autoread 为 true 就报 ok。
+if vim.g.loaded_autoread == nil then
+  ok(health_out:find("plugin/autoread.lua", 1, true) ~= nil, "health reports the missing autoread runtime plugin")
+  ok(health_out:find("'autoread' 已开启", 1, true) == nil, "health does not claim autoread works without the watcher")
+
+  -- 加载 runtime 插件后应转为 ok
+  if pcall(vim.cmd, "runtime plugin/autoread.lua") and vim.g.loaded_autoread ~= nil then
+    local _, after = capture_health()
+    ok(after:find("'autoread' 已开启", 1, true) ~= nil, "health reports autoread ok once the runtime plugin is loaded")
+  else
+    print("[SKIP] runtime plugin/autoread.lua not found; skipping the loaded case")
+  end
+else
+  print("[SKIP] runtime plugin/autoread.lua already loaded; skipping the missing case")
+end
+
 if #failures == 0 then
   print(("Phase 8 regressions: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")

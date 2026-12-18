@@ -3,16 +3,20 @@
 --   1. :AgentBuffer 启动默认 profile，vim.b.agent_buffer.status == "running"
 --   2. 隐藏/关闭显示该 Buffer 的窗口后，jobwait == -1（进程仍在运行）
 --   3. 进程退出后 Buffer 仍然有效，且 exit_code 已设置
---   4. 选定策略下，磁盘上被修改的可刷新 Buffer 能被刷新；已修改 Buffer 不被覆盖
+--   4. 磁盘上被外部修改的未修改 Buffer 由 0.13 原生 autoread 自动刷新；已修改 Buffer 不被覆盖
 --   5. 无外部插件依赖（仅 require 本插件模块）
 -- Run: nvim --headless -u NONE -l tests/phase1_smoke.lua
 
 -- 把本仓库加入 rtp，使 require("agent-buffer") 可解析
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
+-- -u NONE 不加载 runtime 的 plugin；文件刷新由 0.13 自带的 plugin/autoread.lua 启用。
+-- 上游若改名/移除它，这里退化为 SKIP，而不是硬失败。
+local autoread_loaded = pcall(vim.cmd, "runtime plugin/autoread.lua") and vim.g.loaded_autoread ~= nil
 
 local failures = {}
 local passed = 0
+local skipped = 0
 
 local function ok(cond, name)
   if cond then
@@ -26,7 +30,11 @@ end
 
 local function finalize()
   if #failures == 0 then
-    print(("Phase 1 smoke: ALL %d PASSED"):format(passed))
+    if skipped > 0 then
+      print(("Phase 1 smoke: %d PASSED, %d SKIPPED"):format(passed, skipped))
+    else
+      print(("Phase 1 smoke: ALL %d PASSED"):format(passed))
+    end
     vim.cmd("qa!")
   else
     print(("Phase 1 smoke: %d passed, %d FAILED:"):format(passed, #failures))
@@ -91,8 +99,9 @@ ok(vim.api.nvim_buf_is_valid(buf), "buffer still valid after process exit")
 ok(vim.b[buf].agent_buffer.status == "exited", "status == 'exited' after exit")
 ok(vim.b[buf].agent_buffer.exit_code ~= nil, "exit_code is set after exit")
 
--- 4) 文件刷新：writer profile 写盘 + 输出，可见的未修改文件 Buffer 应被刷新
---    必须是普通文件 Buffer（buftype==""），scratch/nofile 不会被 checktime 刷新。
+-- 4) 文件刷新：writer profile 写盘后，可见的未修改文件 Buffer 由原生 autoread 刷新
+--    0.13 的 autoread 由系统 filewatcher 驱动，无需 checktime / 防抖。
+--    必须是普通文件 Buffer（buftype==""），scratch/nofile 不会被重载。
 vim.cmd.edit(target)
 local filebuf = vim.api.nvim_get_current_buf()
 vim.bo[filebuf].autoread = true
@@ -102,14 +111,22 @@ vim.bo[filebuf].modified = false
 vim.cmd("split")
 local agent_buf = ab.open("writer")
 ok(agent_buf ~= nil, "writer agent opened")
--- 等 agent 写盘 + 输出 + 防抖 + flush
-vim.wait(6000, function()
+if autoread_loaded then
+  vim.wait(6000, function()
+    local line = vim.api.nvim_buf_get_lines(filebuf, 0, 1, false)[1] or ""
+    return (line:gsub("%s+$", "")) == "V_FINAL"
+  end, 50)
+  local refreshed_line = vim.api.nvim_buf_get_lines(filebuf, 0, 1, false)[1]
+  refreshed_line = (refreshed_line:gsub("%s+$", "")) -- cmd.exe echo 会带尾随空格/CR
+  ok(refreshed_line == "V_FINAL",
+    "visible file buffer refreshed by native autoread (got '" .. tostring(refreshed_line) .. "')")
+else
+  skipped = skipped + 1
+  print("[SKIP] file refresh: runtime plugin/autoread.lua not loaded")
+end
+vim.wait(500, function()
   return vim.fn.jobwait({ vim.b[agent_buf].agent_buffer.job_id }, 0)[1] ~= -1
 end, 50)
-vim.wait(1200) -- 防抖 + OS flush + follow-up 补检（真实等待，让 timer 有机会触发）
-local refreshed_line = vim.api.nvim_buf_get_lines(filebuf, 0, 1, false)[1]
-refreshed_line = (refreshed_line:gsub("%s+$", "")) -- cmd.exe echo 会带尾随空格/CR
-ok(refreshed_line == "V_FINAL", "visible file buffer refreshed to agent's write (got '" .. tostring(refreshed_line) .. "')")
 
 -- 5) 已修改的 Buffer 不被覆盖
 vim.bo[filebuf].modified = true

@@ -72,10 +72,6 @@ M.defaults = {
   --   "page" = PageUp/PageDown（CSI 5~ / CSI 6~）。
   --   "arrow"= 上/下方向键（CSI A / CSI B）。
   normal_scroll_send = "page",
-  -- 文件刷新：on_lines 防抖毫秒（E1/E2，策略 c）
-  refresh_debounce_ms = 200,
-  -- 文件刷新：写盘后补检的宽限毫秒（E1：一次 checktime 可能赶在 OS flush 前漏检）
-  refresh_flush_grace_ms = 600,
   -- open_current_file：等 Agent 打出首屏后再发文件路径。先等 ready_delay_ms（让 TUI 进入
   -- raw mode 并接受输入），最多等 ready_timeout_ms；profile.ready_pattern 可精确指定首屏特征。
   ready_delay_ms = 150,
