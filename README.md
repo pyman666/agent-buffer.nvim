@@ -51,6 +51,21 @@ All four can be installed side by side; nothing here conflicts with them.
 - Neovim **0.11+** (verified on 0.12.6)
 - Zero external dependencies (Neovim built-in API only)
 
+## Versioning
+
+This branch is the **`0.12.x` series**: the maintenance line for Neovim 0.11 / 0.12, which needs the plugin's own
+`checktime` refresh. `main` is the `0.13.x` series (Neovim 0.13+, native filewatcher `autoread`) and is where new
+features land.
+
+| Series | Targets | Branch | Status |
+|---|---|---|---|
+| `0.13.x` | Neovim 0.13+ (native `autoread`) | `main` | active |
+| `0.12.x` | Neovim 0.11 / 0.12 (`checktime` refresh) | `pre-0.13` | maintenance: bug fixes only |
+
+Releases are `0.<n>.<patch>`, where `<n>` tracks the Neovim generation the plugin targets. This branch only gets
+patch releases (`0.12.1`, `0.12.2`, …): no new features, no config changes. To pin it with lazy.nvim, use
+`tag = "v0.12.1"` (or `branch = "pre-0.13"`).
+
 ## Installation (lazy.nvim)
 
 ```lua
