@@ -38,7 +38,7 @@ plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, us
 | Sending context | `send_line` / `send_visual` / `open_current_file` | `{this}` / `{file}` / `{selection}` templates, prompt library | live selection tracking, `:ClaudeCodeSend`, `:ClaudeCodeAdd` | – |
 | Diff review | – | inline/block diff, hunk navigation | native Neovim diff, `:w` accepts | – |
 | Who owns buffers/windows/tabs | Neovim (`:ls`, `:bdelete!`, `:split`, `:tab`) | the plugin | the plugin (split + diff windows) | the plugin (split/float) |
-| Keymaps | none, `<Plug>` only | recommended set in README | none for diffs, snippet in README | toggle/window keys built in |
+| Keymaps | no global keymaps; `<Plug>` + buffer-local defaults | recommended set in README | none for diffs, snippet in README | toggle/window keys built in |
 | Session resume | the CLI's own flag via `profiles` | tmux/zellij backend | `--resume` / `--continue` | `--continue` argument |
 | Dependencies | none | copilot LSP; optional snacks.nvim, tmux/zellij, lsof | snacks.nvim (optional, enhanced terminal) | plenary.nvim |
 | Windows | first-class (`.cmd`, E903) | not covered in its docs | WSL only | not covered in its docs |
@@ -62,7 +62,7 @@ Releases are `0.<n>.<patch>`, where `<n>` tracks the Neovim generation the plugi
 
 Raising the minimum Neovim is a breaking change: it starts a new series on a new branch, and `main` always tracks
 the newest one. Older series keep getting patch releases (`0.12.1`, `0.12.2`, …) but no new features. To pin a
-series with lazy.nvim, use `tag = "v0.12.1"` (or `branch = "pre-0.13"`).
+series with lazy.nvim, use `tag = "v0.12.0"` (or `branch = "pre-0.13"`).
 
 **Upgrading from a pre-0.13 release**: `refresh_debounce_ms` / `refresh_flush_grace_ms` are gone — delete them
 if you set them (`:checkhealth agent-buffer` warns about leftovers). On Neovim 0.12 and older the plugin still
@@ -233,7 +233,7 @@ ab.list()                         -- snapshot: { bufnr, profile, job_id, status,
 write the question and press Enter yourself); pass `submit = true` to send and submit in one go.
 With several Agents running, pass `profile = "claude"` to address one of them explicitly.
 
-## `<Plug>` mappings (bind your own keys; the plugin ships no keymaps)
+## `<Plug>` mappings (bind your own keys; the plugin ships no global keymaps)
 
 ```lua
 vim.keymap.set("n", "<leader>al", "<Plug>(AgentBufferSendLine)", { remap = true })
@@ -331,8 +331,8 @@ one, so smaller windows show it cropped or shifted. A common way to hit this: op
 displays the Agent a second time instead of switching to its tab. Switch tabs (`gt`/`gT`) to move between
 tab-based Agents; keep `H`/`L` for layouts where everything lives in one tab (`:vertical`/`:horizontal`).
 
-**Mouse-wheel / `gg` may not reach an Agent's earlier output** (experiment E7 — root cause still under
-investigation).
+**`gg` / `k` may not reach an Agent's earlier output** (experiment E7; the wheel is forwarded by default,
+see below).
 
 Two separate things are going on, and they may have different causes:
 
@@ -350,8 +350,9 @@ Two separate things are going on, and they may have different causes:
   testing:** staying in Terminal Mode and using the wheel does scroll the Agent's earlier history, so the
   wheel "stopping" is caused by dropping to Normal Mode.
 - **Fix — `normal_scroll = true` (default)**: in Normal Mode the plugin forwards `<ScrollWheelUp>` /
-  `<ScrollWheelDown>` to the Agent (as SGR mouse-wheel sequences via `chansend`), so the wheel scrolls the
-  Agent's own history without leaving Normal Mode. Set it to `false` to disable.
+  `<ScrollWheelDown>` to the Agent via `chansend` (PageUp/PageDown by default; set `normal_scroll_send` to
+  `sgr`/`x10`/`arrow`/`opencode_line` if your Agent wants that), so the wheel can drive the Agent's own
+  history without leaving Normal Mode. Set it to `false` to disable.
 - **`normal_scroll_keys = true` (default)**: `j` / `k` still move line by line in the terminal buffer;
   at the buffer's start/end, further movement is forwarded to the Agent. Agents declare their own bindings
   via `scroll_send` in the profile (the built-in `opencode` profile does); other Agents use
@@ -380,6 +381,7 @@ nvim --headless -u NONE -l tests/phase4_send.lua     # send API contract
 nvim --headless -u NONE -l tests/phase5_ux.lua       # close_on_exit, open_current_file, cursor
 nvim --headless -u NONE -l tests/phase6_normal_scroll.lua # wheel/j-k forwarding
 nvim --headless -u NONE -l tests/phase7_features.lua # send!submit, :AgentBufferSend, list(), health paths
+nvim --headless -u NONE -l tests/phase8_regressions.lua # dialog-pattern fallback, send target, chansend failures
 nvim --headless -u NONE -l tests/pi_smoke.lua        # real pi start + output
 ```
 

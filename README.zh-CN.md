@@ -36,7 +36,7 @@
 | 发送上下文 | `send_line` / `send_visual` / `open_current_file` | `{this}` / `{file}` / `{selection}` 模板 + prompt 库 | 实时选区跟踪、`:ClaudeCodeSend`、`:ClaudeCodeAdd` | – |
 | diff 审阅 | – | inline/block diff + hunk 导航 | 原生 diff，`:w` 即接受 | – |
 | Buffer/Window/Tab 归属 | Neovim（`:ls`、`:bdelete!`、`:split`、`:tab`） | 插件 | 插件（split + diff 窗口） | 插件（split/float） |
-| 键位 | 零内置，仅 `<Plug>` | README 给推荐键位 | diff 不设键位，README 给片段 | 内置开关与窗口键位 |
+| 键位 | 无全局 keymap；`<Plug>` + 少量 buffer-local 默认 | README 给推荐键位 | diff 不设键位，README 给片段 | 内置开关与窗口键位 |
 | 会话恢复 | 通过 `profiles` 传 CLI 自身参数 | tmux/zellij 后端 | `--resume` / `--continue` | `--continue` 参数 |
 | 依赖 | 零 | copilot LSP；可选 snacks.nvim、tmux/zellij、lsof | snacks.nvim（可选，增强终端） | plenary.nvim |
 | Windows | 一等公民（`.cmd`、E903） | 文档未涉及 | 仅 WSL | 文档未涉及 |
@@ -59,7 +59,7 @@
 | `0.12.x` | Neovim 0.11 / 0.12（`checktime` 刷新） | `pre-0.13` | 维护：只收 bug 修复 |
 
 提高最低 Neovim 版本属于破坏性变更，会开一个新系列、落到新分支上；`main` 永远跟最新系列，旧系列只出
-补丁版（`0.12.1`、`0.12.2`…），不再加新功能。用 lazy.nvim 钉版本可用 `tag = "v0.12.1"`（或
+补丁版（`0.12.1`、`0.12.2`…），不再加新功能。用 lazy.nvim 钉版本可用 `tag = "v0.12.0"`（或
 `branch = "pre-0.13"`）。
 
 **从 0.13 之前的版本升级**：`refresh_debounce_ms` / `refresh_flush_grace_ms` 已删除，配过的请删掉
@@ -222,7 +222,7 @@ ab.list()                          -- 快照：{ bufnr, profile, job_id, status,
 `send_line` / `send_visual` 默认**不**提交（选区先粘进 Agent 输入框，问题自己写完再回车）；想一步到位传
 `submit = true`。同时开了多个 Agent 时，传 `profile = "claude"` 可定向发送。
 
-## `<Plug>` 映射（用户自行绑定按键，插件不内置 keymap）
+## `<Plug>` 映射（用户自行绑定按键，插件不内置全局 keymap）
 
 ```lua
 vim.keymap.set("n", "<leader>al", "<Plug>(AgentBufferSendLine)", { remap = true })
@@ -316,7 +316,7 @@ statusline、bufferline 等插件可基于这些自行集成。
 （`:bprevious`/`:bnext`）切 buffer——这会把 Agent 在当前窗口里**再显示一份**，而不是跳到它的 tab。
 tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东西都在同一个 tab 里的布局（`:vertical`/`:horizontal`）。
 
-**鼠标滚轮 / `gg` 可能翻不到 Agent 更早的输出**（实验 E7，根因仍在排查）。
+**`gg` / `k` 可能翻不到 Agent 更早的输出**（实验 E7；滚轮默认已转发，见下）。
 
 这里有两件事，原因可能不同：
 
@@ -332,8 +332,9 @@ tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东�
   输入交给 Agent。**已实测确认**：留在 Terminal Mode 用滚轮能翻到 Agent 更早的历史，所以「滚轮失效」
   是退到 Normal 模式所致。
 - **修复——`normal_scroll = true`（默认）**：Normal 模式下插件把 `<ScrollWheelUp>` /
-  `<ScrollWheelDown>` 转发给 Agent（用 `chansend` 发 SGR 鼠标滚轮序列），滚轮就能滚动 Agent 自己的
-  历史，无需切回 Terminal Mode。设为 `false` 可关闭。
+  `<ScrollWheelDown>` 通过 `chansend` 转发给 Agent（默认发 PageUp/PageDown；Agent 需要别的就设
+  `normal_scroll_send` 为 `sgr`/`x10`/`arrow`/`opencode_line`），滚轮就能驱动 Agent 自己的历史，
+  无需切回 Terminal Mode。设为 `false` 可关闭。
 - **`normal_scroll_keys = true`（默认）**：`j` / `k` 在终端 buffer 内仍逐行移动；到 buffer 首尾后才转发
   给 Agent。Agent 用 profile 里的 `scroll_send` 声明自己的滚动键（内置 `opencode` 就声明了）；
   其余 Agent 使用 `normal_scroll_send`。可用 `normal_scroll_keys_send` 覆盖，或将
@@ -358,6 +359,7 @@ nvim --headless -u NONE -l tests/phase4_send.lua     # send API 契约
 nvim --headless -u NONE -l tests/phase5_ux.lua       # close_on_exit / open_current_file / 光标
 nvim --headless -u NONE -l tests/phase6_normal_scroll.lua # 滚轮与 j/k 转发
 nvim --headless -u NONE -l tests/phase7_features.lua # send!submit / :AgentBufferSend / list() / health
+nvim --headless -u NONE -l tests/phase8_regressions.lua # 弹窗 pattern 降级 / 发送目标 / chansend 失败
 nvim --headless -u NONE -l tests/pi_smoke.lua        # 真实 pi 启动+输出
 ```
 
