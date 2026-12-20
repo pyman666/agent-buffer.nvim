@@ -22,6 +22,11 @@
 不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制，
 插件只提供少量面向 Agent 的默认行为、生命周期命令与扩展点。
 
+## 演示视频
+
+同一段演示，两个平台任选：[YouTube](https://www.youtube.com/watch?v=jbRW2yf5rEk) ·
+[Bilibili](https://www.bilibili.com/video/BV1hMmRzGEoh/)
+
 ## 与其他插件对比
 
 大多数 AI 插件会在你和 Agent 之间加一层：聊天界面、prompt 库、diff 审阅、Copilot 补全建议。
@@ -33,7 +38,6 @@
 | 定位 | 任意 CLI Agent 即终端 Buffer | Copilot NES + AI CLI 封装 | Claude Code 的 IDE 协议 | Claude Code 窗口 |
 | 支持的 Agent | 任意（内置 5 个） | 内置约 11 个 | 仅 Claude Code | 仅 Claude Code |
 | Neovim ↔ Agent 的连接 | 普通终端 Buffer | 插件托管的终端窗口 | WebSocket MCP（与 VS Code 扩展同一协议） | 插件托管的终端窗口 |
-| 发送上下文 | `send_line` / `send_visual` / `open_current_file` | `{this}` / `{file}` / `{selection}` 模板 + prompt 库 | 实时选区跟踪、`:ClaudeCodeSend`、`:ClaudeCodeAdd` | – |
 | diff 审阅 | – | inline/block diff + hunk 导航 | 原生 diff，`:w` 即接受 | – |
 | Buffer/Window/Tab 归属 | Neovim（`:ls`、`:bdelete!`、`:split`、`:tab`） | 插件 | 插件（split + diff 窗口） | 插件（split/float） |
 | 键位 | 无全局 keymap；`<Plug>` + 少量 buffer-local 默认 | README 给推荐键位 | diff 不设键位，README 给片段 | 内置开关与窗口键位 |
@@ -221,6 +225,9 @@ ab.list()                          -- 快照：{ bufnr, profile, job_id, status,
 
 `send_line` / `send_visual` 默认**不**提交（选区先粘进 Agent 输入框，问题自己写完再回车）；想一步到位传
 `submit = true`。同时开了多个 Agent 时，传 `profile = "claude"` 可定向发送。
+
+`send("", { submit = true })` 只按一次回车，可用来确认 Agent 的默认菜单项。从已退出的 Agent Buffer
+发送会被拒绝，不会悄悄改发给另一个 Agent。
 
 ## `<Plug>` 映射（用户自行绑定按键，插件不内置全局 keymap）
 

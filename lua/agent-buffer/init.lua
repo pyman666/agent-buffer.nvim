@@ -269,7 +269,16 @@ local function start_job_in_buffer(bufnr, profile_name)
   end
 
   local cwd = profile.cwd or vim.fn.getcwd()
-  local ok, job_id = pcall(vim.fn.jobstart, profile.cmd, {
+  -- cmd[1] 统一解析成可执行路径：Windows 上 npm CLI 只有 .cmd 变体，
+  -- jobstart 不会自己补 PATHEXT（README 里的覆盖示例也因此能直接写裸命令）。
+  local exe = config.resolve_cmd(profile.cmd[1], cwd)
+  if not exe then
+    return nil,
+      ("profile '%s': command is not runnable: %s"):format(profile_name, tostring(profile.cmd[1]))
+  end
+  local cmd = vim.deepcopy(profile.cmd)
+  cmd[1] = exe
+  local ok, job_id = pcall(vim.fn.jobstart, cmd, {
     term = true,
     cwd = cwd,
     env = profile.env,
@@ -398,7 +407,7 @@ local function valid_patterns(patterns, profile_name, field)
       out[#out + 1] = p
     else
       notify(
-        ("profile '%s' 的 %s 不是合法 Lua pattern，已忽略: %s"):format(profile_name, field, tostring(p)),
+        ("profile '%s': %s is not a valid Lua pattern, ignored: %s"):format(profile_name, field, tostring(p)),
         vim.log.levels.WARN
       )
     end
@@ -465,13 +474,43 @@ end
 --                  Agent（opencode/copilot）。
 --   dialog_hint   （纯文本，如 "Esc to close"，不分大小写）底部几行出现 => 弹窗；适合隐藏光标的 Agent（claude）。
 --   dialog_pattern（Lua pattern）可见文本（行间 "\n" 连接、首尾补 "\n"）匹配 => 弹窗（pi 的 /resume）。
+---把 string | string[] 过滤成「只含字符串」的表。
+---input_marker / dialog_hint 会直接进 :lower() 和 string.find：混进数字会让每次 <Esc>
+---都抛一次 Lua 错，所以在绑定键位之前就剔掉，并提示是哪个 profile 的哪个字段。
+---@param v any
+---@param profile_name string
+---@param field string
+---@return table|nil
+local function string_list(v, profile_name, field)
+  local list = as_list(v)
+  if not list then
+    return nil
+  end
+  local out = {}
+  for _, item in ipairs(list) do
+    if type(item) == "string" and item ~= "" then
+      out[#out + 1] = item
+    else
+      notify(
+        ("profile '%s': %s must be a string or a list of strings (ignored %s)"):format(
+          profile_name,
+          field,
+          vim.inspect(item)
+        ),
+        vim.log.levels.WARN
+      )
+    end
+  end
+  return #out > 0 and out or nil
+end
+
 local function wire_term_esc(bufnr, profile_name)
   if not config.options.map_esc then
     return
   end
   local profile = config.options.profiles[profile_name] or {}
-  local markers = as_list(profile.input_marker)
-  local hints = as_list(profile.dialog_hint)
+  local markers = string_list(profile.input_marker, profile_name, "input_marker")
+  local hints = string_list(profile.dialog_hint, profile_name, "dialog_hint")
   -- 非法 Lua pattern 会让每次按 <Esc> 都抛一次错（screen_matches 里直接 find）：
   -- 在这里就先校验，非法项剔除并提示，降级成其它判据。
   local patterns = valid_patterns(profile.dialog_pattern, profile_name, "dialog_pattern")
@@ -646,6 +685,10 @@ function M.open(profile_name, opts)
     vim.cmd.buffer(existing)
     sync_sidescrolloff(win)
     delete_placeholder(placeholder)
+    -- auto_insert 是「打开即进 Terminal Mode」，复用已有 Buffer 也算打开。
+    if config.options.auto_insert then
+      vim.cmd.startinsert()
+    end
     return existing
   end
 
@@ -671,8 +714,10 @@ function M.restart(opts)
   -- 若先 jobstop 就等于把用户手上还在跑的 Agent 白杀了。
   local profile = config.options.profiles[meta.profile]
   local cmd = profile and profile.cmd
-  -- 相对路径的 cmd 由 jobstart 按 profile.cwd 解析，校验时也用同一个目录
-  local cwd = (profile and profile.cwd) or vim.fn.getcwd()
+  -- 相对路径的 cmd 由 jobstart 按 cwd 解析，校验时也用同一个目录。
+  -- 优先级：profile.cwd > 创建这个 Buffer 时的 cwd > 当前 cwd。:cd 之后 restart
+  -- 不该悄悄换目录。
+  local cwd = (profile and profile.cwd) or meta.cwd or vim.fn.getcwd()
   if type(cmd) ~= "table" or type(cmd[1]) ~= "string" or not config.resolve_cmd(cmd[1], cwd) then
     notify(
       ("cannot restart: command for profile '%s' is not runnable (see :checkhealth agent-buffer)"):format(
@@ -749,6 +794,11 @@ function M.send(text, opts)
   end
   text = tostring(text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
   if text == "" then
+    -- 空文本 + submit 是「只按回车」：常见用法是确认 Agent 的菜单/默认选项。
+    -- 直接 return true 会静默吞掉这个动作。
+    if opts.submit then
+      return chansend(meta.job_id, "\r", { silent = opts.silent })
+    end
     return true
   end
   local data
@@ -873,6 +923,11 @@ local function target_agent_bufnr(opts)
   end
   if running(cur) then
     return cur
+  end
+  -- 当前 Buffer 就是（已退出的）Agent：明确拒绝，别把内容发给另一个 Agent。
+  -- 从普通 Buffer 才走「最近聚焦 / 最近启动」的兜底。
+  if state.get(cur) then
+    return nil
   end
   local focused = state.last_focused()
   if running(focused) then
@@ -1004,7 +1059,7 @@ local function send_when_ready(bufnr, text, submit)
   -- 启动前先校验一次，非法就退化成「无 pattern」并提示用户。
   if pattern ~= nil and not is_valid_pattern(pattern) then
     notify(
-      ("profile '%s' 的 ready_pattern 不是合法 Lua pattern，已忽略: %s"):format(
+      ("profile '%s': ready_pattern is not a valid Lua pattern, ignored: %s"):format(
         tostring(profile_name),
         tostring(pattern)
       ),
@@ -1015,6 +1070,8 @@ local function send_when_ready(bufnr, text, submit)
   local min_delay = opts.ready_delay_ms or 150
   local timeout = opts.ready_timeout_ms or 4000
   local started = uv.now()
+  -- bufnr 会被复用：只认启动时的那个 job，别把旧文件路径发给新 Agent。
+  local token = (state.get(bufnr) or {}).job_id
 
   local function stop()
     local id = ready_timers[bufnr]
@@ -1026,24 +1083,35 @@ local function send_when_ready(bufnr, text, submit)
 
   stop()
   ready_timers[bufnr] = vim.fn.timer_start(60, function()
-    local meta = state.get(bufnr)
-    local alive = meta and meta.status == "running" and vim.api.nvim_buf_is_valid(bufnr)
-    local elapsed = uv.now() - started
-    local ready = false
-    if elapsed >= min_delay then
-      local tail = alive and screen_tail(bufnr) or ""
-      -- 有 ready_pattern 就精确匹配；否则只要有实际内容（非空白）就算首屏已出。
-      if pattern then
-        ready = tail:find(pattern) ~= nil
-      else
-        ready = tail:find("%S") ~= nil
+    -- timer 回调里抛错会每 60ms 刷一条，而且永远执行不到 stop()。
+    local ok, err = pcall(function()
+      local meta = state.get(bufnr)
+      if not meta or meta.job_id ~= token then
+        stop()
+        return
       end
-    end
-    if not alive or ready or elapsed >= timeout then
+      local alive = meta.status == "running" and vim.api.nvim_buf_is_valid(bufnr)
+      local elapsed = uv.now() - started
+      local ready = false
+      if elapsed >= min_delay then
+        local tail = alive and screen_tail(bufnr) or ""
+        -- 有 ready_pattern 就精确匹配；否则只要有实际内容（非空白）就算首屏已出。
+        if pattern then
+          ready = tail:find(pattern) ~= nil
+        else
+          ready = tail:find("%S") ~= nil
+        end
+      end
+      if not alive or ready or elapsed >= timeout then
+        stop()
+        if alive then
+          M.send(text, { bufnr = bufnr, submit = submit })
+        end
+      end
+    end)
+    if not ok then
       stop()
-      if alive then
-        M.send(text, { bufnr = bufnr, submit = submit })
-      end
+      notify("send_when_ready failed: " .. tostring(err), vim.log.levels.ERROR)
     end
   end, { ["repeat"] = -1 })
 end

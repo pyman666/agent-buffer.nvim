@@ -116,16 +116,16 @@ vim.notify = function(msg, level)
   notice = { msg, level }
 end
 for _, case in ipairs({
-  { "bad_cmd", {}, "current window" },
-  { "bad_cmd", { vertical = true }, "split" },
-  { "bad_cwd", { tab = 0 }, "tab" },
+  { "bad_cmd", {}, "current window", "command is not runnable" },
+  { "bad_cmd", { vertical = true }, "split", "command is not runnable" },
+  { "bad_cwd", { tab = 0 }, "tab", "E475" },
 }) do
-  local profile, smods, where = unpack(case)
+  local profile, smods, where, expected = unpack(case)
   notice = nil
   local called, result = pcall(ab.open, profile, { smods = smods })
   ok(called and result == nil and notice and notice[2] == vim.log.levels.ERROR
-      and notice[1]:find(profile, 1, true) and notice[1]:find("E475", 1, true),
-    "failed launch in " .. where .. " returns nil and reports the Neovim error")
+      and notice[1]:find(profile, 1, true) and notice[1]:find(expected, 1, true),
+    "failed launch in " .. where .. " returns nil and reports the error")
   ok(vim.api.nvim_get_current_win() == original_win and vim.api.nvim_get_current_buf() == filebuf
       and #vim.api.nvim_list_wins() == wins and #vim.api.nvim_list_tabpages() == tabs
       and vim.deep_equal(vim.api.nvim_list_bufs(), buffers),

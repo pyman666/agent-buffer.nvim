@@ -1,6 +1,8 @@
 -- Phase 8 回归测试（headless，自断言）。
--- 覆盖：非法 dialog_pattern 的降级（不能每次按 <Esc> 都抛 Lua 错）、chansend 失败不能谎报成功、
---       发送目标「最近聚焦」优先于「最近启动」、profile.scroll_send 覆盖 j/k 边界转发、
+-- 覆盖：非法 dialog_pattern / input_marker / dialog_hint 的降级（不能每次按 <Esc> 都抛 Lua 错）、
+--       chansend 失败不能谎报成功、send("") + submit 必须真的按回车、已退出的 Agent Buffer
+--       不回落到别的 Agent、发送目标「最近聚焦」优先于「最近启动」、
+--       profile.scroll_send 覆盖 j/k 边界转发、cmd[1] 在 jobstart 前走 resolve_cmd、
 --       :checkhealth 对 profile 字段的校验。
 -- Run: nvim --headless -u NONE -l tests/phase8_regressions.lua
 
@@ -223,18 +225,135 @@ ok(health_out:find("refresh_flush_grace_ms", 1, true) ~= nil, "health flags remo
 -- 这时必须报 error，而不是因为 vim.o.autoread 为 true 就报 ok。
 if vim.g.loaded_autoread == nil then
   ok(health_out:find("plugin/autoread.lua", 1, true) ~= nil, "health reports the missing autoread runtime plugin")
-  ok(health_out:find("'autoread' 已开启", 1, true) == nil, "health does not claim autoread works without the watcher")
+  ok(health_out:find("'autoread' is on", 1, true) == nil, "health does not claim autoread works without the watcher")
 
   -- 加载 runtime 插件后应转为 ok
   if pcall(vim.cmd, "runtime plugin/autoread.lua") and vim.g.loaded_autoread ~= nil then
     local _, after = capture_health()
-    ok(after:find("'autoread' 已开启", 1, true) ~= nil, "health reports autoread ok once the runtime plugin is loaded")
+    ok(after:find("'autoread' is on", 1, true) ~= nil, "health reports autoread ok once the runtime plugin is loaded")
   else
     print("[SKIP] runtime plugin/autoread.lua not found; skipping the loaded case")
   end
 else
   print("[SKIP] runtime plugin/autoread.lua already loaded; skipping the missing case")
 end
+
+-- 7) input_marker / dialog_hint 混入非字符串：过滤掉非字符串项，<Esc> 判据不能抛错
+notices = {}
+vim.notify = function(msg)
+  notices[#notices + 1] = tostring(msg)
+end
+ab.setup({
+  profiles = { badhint = { cmd = long_cmd, dialog_hint = { 7 }, input_marker = { "┃", 8 } } },
+  default_profile = "badhint",
+  auto_insert = false,
+})
+local badhint_buf = ab.open("badhint")
+vim.notify = orig_notify
+ok(badhint_buf ~= nil, "opened a profile whose dialog_hint/input_marker contain non-strings")
+local hint_notices = table.concat(notices, "\n")
+ok(hint_notices:find("dialog_hint", 1, true) ~= nil, "non-string dialog_hint is reported")
+ok(hint_notices:find("input_marker", 1, true) ~= nil, "non-string input_marker is reported")
+local hint_map = vim.fn.maparg("<Esc>", "t", false, true)
+ok(type(hint_map.callback) == "function", "a partially valid input_marker still gives the smart <Esc> handler")
+ok(pcall(hint_map.callback), "smart <Esc> handler survives a mixed-type dialog_hint")
+
+-- 8) send("") + submit：这是「只按回车」，不能当成空操作
+ab.setup({ profiles = { enter = { cmd = long_cmd } }, default_profile = "enter", auto_insert = false })
+local enter_buf = ab.open("enter")
+local enter_sent
+vim.fn.chansend = function(_, data)
+  enter_sent = data
+  return 1
+end
+enter_sent = nil
+ok(ab.send("", { bufnr = enter_buf, submit = true }) == true, 'send("") with submit reports success')
+ok(enter_sent == "\r", 'send("") with submit sends a bare carriage return')
+enter_sent = "untouched"
+ok(ab.send("", { bufnr = enter_buf }) == true and enter_sent == "untouched", 'send("") without submit sends nothing')
+vim.fn.chansend = orig_chansend
+
+-- 9) 当前 Buffer 是已退出的 Agent：拒绝，不回落到别的 Agent
+ab.setup({
+  profiles = { old = { cmd = long_cmd }, fresh = { cmd = long_cmd } },
+  default_profile = "old",
+  auto_insert = false,
+})
+local old_buf = ab.open("old")
+local fresh_buf = ab.open("fresh")
+ok(old_buf ~= nil and fresh_buf ~= nil and old_buf ~= fresh_buf, "two distinct agent buffers for the exited-agent check")
+state.get(old_buf).status = "exited"
+vim.api.nvim_set_current_buf(old_buf)
+notices = {}
+vim.notify = function(msg)
+  notices[#notices + 1] = tostring(msg)
+end
+local sent_to
+ab.send = function(_, opts)
+  sent_to = opts and opts.bufnr
+  return true
+end
+ok(ab.send_line() == false and sent_to == nil, "send_line() from an exited agent buffer refuses instead of retargeting")
+ok(#notices == 1 and notices[1]:find("no running agent buffer", 1, true) ~= nil, "the refusal is reported")
+ab.send = orig_send
+vim.notify = orig_notify
+
+-- 10) cmd[1] 必须在 jobstart 之前走 resolve_cmd：只在 health/restart 校验会出现
+--     「health 绿、打开即失败」，Windows 上尤其明显（npm CLI 只有 .cmd 变体）。
+local cfg_mod = require("agent-buffer.config")
+local orig_resolve = cfg_mod.resolve_cmd
+local orig_jobstart = vim.fn.jobstart
+local seen_cmd
+cfg_mod.resolve_cmd = function(name, cwd)
+  if name == "fake-cli" then
+    return "C:/resolved/fake-cli.exe"
+  end
+  return orig_resolve(name, cwd)
+end
+vim.fn.jobstart = function(cmd)
+  seen_cmd = cmd
+  return 0
+end
+notices = {}
+vim.notify = function(msg)
+  notices[#notices + 1] = tostring(msg)
+end
+ab.setup({
+  profiles = { resolved = { cmd = { "fake-cli", "--flag" } } },
+  default_profile = "resolved",
+  auto_insert = false,
+})
+ab.open("resolved")
+vim.notify = orig_notify
+vim.fn.jobstart = orig_jobstart
+ok(
+  seen_cmd ~= nil and seen_cmd[1] == "C:/resolved/fake-cli.exe" and seen_cmd[2] == "--flag",
+  "jobstart receives the resolved executable and keeps the remaining args"
+)
+ok(table.concat(notices, "\n"):find("failed to start", 1, true) ~= nil, "a failed jobstart is reported")
+
+-- 解析不到可执行文件时不进 jobstart，错误信息要能直接定位到 profile
+cfg_mod.resolve_cmd = function()
+  return nil
+end
+seen_cmd = nil
+notices = {}
+vim.notify = function(msg)
+  notices[#notices + 1] = tostring(msg)
+end
+ab.setup({
+  profiles = { missing = { cmd = { "definitely-not-installed-xyz" } } },
+  default_profile = "missing",
+  auto_insert = false,
+})
+local missing_buf = ab.open("missing")
+vim.notify = orig_notify
+cfg_mod.resolve_cmd = orig_resolve
+ok(missing_buf == nil and seen_cmd == nil, "an unrunnable command never reaches jobstart")
+ok(
+  table.concat(notices, "\n"):find("command is not runnable", 1, true) ~= nil,
+  "the unrunnable command is reported clearly"
+)
 
 if #failures == 0 then
   print(("Phase 8 regressions: ALL %d PASSED"):format(passed))

@@ -23,6 +23,11 @@ Not tied to any specific Agent, no chat UI, no Agent manager. Buffers, windows, 
 Neovim's native mechanisms. The plugin only adds a handful of Agent-oriented defaults, lifecycle
 commands, and extension points.
 
+## Demo
+
+The same walkthrough on both hosts: [YouTube](https://www.youtube.com/watch?v=jbRW2yf5rEk) ·
+[Bilibili](https://www.bilibili.com/video/BV1hMmRzGEoh/)
+
 ## How it compares
 
 Most AI plugins put a layer between you and the agent: a chat UI, a prompt library, diff review,
@@ -35,7 +40,6 @@ plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, us
 | Scope | any CLI agent as a terminal buffer | Copilot NES + AI CLI wrapper | Claude Code IDE protocol | Claude Code in a window |
 | Agents | any (5 built in) | ~11 built in | Claude Code only | Claude Code only |
 | Neovim ↔ agent link | plain terminal buffer | plugin-managed terminal window | WebSocket MCP (the protocol the VS Code extension uses) | plugin-managed terminal window |
-| Sending context | `send_line` / `send_visual` / `open_current_file` | `{this}` / `{file}` / `{selection}` templates, prompt library | live selection tracking, `:ClaudeCodeSend`, `:ClaudeCodeAdd` | – |
 | Diff review | – | inline/block diff, hunk navigation | native Neovim diff, `:w` accepts | – |
 | Who owns buffers/windows/tabs | Neovim (`:ls`, `:bdelete!`, `:split`, `:tab`) | the plugin | the plugin (split + diff windows) | the plugin (split/float) |
 | Keymaps | no global keymaps; `<Plug>` + buffer-local defaults | recommended set in README | none for diffs, snippet in README | toggle/window keys built in |
@@ -232,6 +236,10 @@ ab.list()                         -- snapshot: { bufnr, profile, job_id, status,
 `send_line` / `send_visual` default to *not* submitting (the selection is pasted into the Agent's input, you
 write the question and press Enter yourself); pass `submit = true` to send and submit in one go.
 With several Agents running, pass `profile = "claude"` to address one of them explicitly.
+
+`send("", { submit = true })` presses Enter on its own, which is handy for confirming an Agent's default
+menu choice. Sending from an Agent buffer whose process has already exited is refused instead of being
+silently retargeted to another Agent.
 
 ## `<Plug>` mappings (bind your own keys; the plugin ships no global keymaps)
 
