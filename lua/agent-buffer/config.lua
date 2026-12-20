@@ -102,9 +102,13 @@ function M.resolve_cmd(cmd, cwd)
   if vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1 then
     exts = { "", ".cmd", ".bat", ".exe" }
   end
-  local candidates = { cmd }
+  -- 带分隔符的相对路径由 jobstart 按它的 cwd（profile.cwd / restart 的旧 cwd）解析，
+  -- 所以有 cwd 时只看 cwd 下的那个文件；退回到 Neovim 的 cwd 会解析到另一个同名程序。
+  local candidates = {}
   if cwd and cwd ~= "" and cmd:find("[/\\]") and not is_absolute(cmd) then
-    candidates[#candidates + 1] = (cwd .. "/" .. cmd):gsub("\\", "/")
+    candidates[1] = (cwd .. "/" .. cmd):gsub("\\", "/")
+  else
+    candidates[1] = cmd
   end
   for _, base in ipairs(candidates) do
     for _, ext in ipairs(exts) do

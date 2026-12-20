@@ -233,6 +233,9 @@ ab.is_agent_buffer(bufnr)         -- true when the buffer is an Agent buffer
 ab.list()                         -- snapshot: { bufnr, profile, job_id, status, exit_code, cwd, started_at }[]
 ```
 
+`restart` keeps the working directory the old buffer was created in; a later `:cd` does not move the
+restarted Agent. An explicit `profile.cwd` still wins.
+
 `send_line` / `send_visual` default to *not* submitting (the selection is pasted into the Agent's input, you
 write the question and press Enter yourself); pass `submit = true` to send and submit in one go.
 With several Agents running, pass `profile = "claude"` to address one of them explicitly.

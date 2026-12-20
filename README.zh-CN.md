@@ -223,6 +223,9 @@ ab.is_agent_buffer(bufnr)          -- 判断某 Buffer 是否为 Agent Buffer
 ab.list()                          -- 快照：{ bufnr, profile, job_id, status, exit_code, cwd, started_at }[]
 ```
 
+`restart` 沿用旧 Buffer 创建时的工作目录；之后再 `:cd` 不会把重启后的 Agent 带到新目录。
+显式配置的 `profile.cwd` 仍然优先。
+
 `send_line` / `send_visual` 默认**不**提交（选区先粘进 Agent 输入框，问题自己写完再回车）；想一步到位传
 `submit = true`。同时开了多个 Agent 时，传 `profile = "claude"` 可定向发送。
 

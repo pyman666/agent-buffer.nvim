@@ -295,6 +295,10 @@ ab.send = function(_, opts)
 end
 ok(ab.send_line() == false and sent_to == nil, "send_line() from an exited agent buffer refuses instead of retargeting")
 ok(#notices == 1 and notices[1]:find("no running agent buffer", 1, true) ~= nil, "the refusal is reported")
+notices = {}
+sent_to = nil
+ok(ab.send_line({ profile = "fresh" }) == false and sent_to == nil,
+  "an explicit profile does not bypass the exited-agent refusal")
 ab.send = orig_send
 vim.notify = orig_notify
 

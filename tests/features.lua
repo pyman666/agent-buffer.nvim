@@ -266,7 +266,58 @@ ok(config.resolve_cmd("./" .. probe_name, probe_dir) ~= nil,
   "resolve_cmd resolves a relative cmd against the profile cwd")
 ok(config.resolve_cmd("./" .. probe_name) == nil,
   "resolve_cmd does not resolve a relative cmd against Neovim's cwd")
+
+-- 两个目录都有同名程序时，有 cwd 就必须选 cwd 下的那个：jobstart 也是按它启动的。
+local other_dir = vim.fn.tempname()
+vim.fn.mkdir(other_dir, "p")
+local other_path = other_dir .. "/" .. probe_name
+local copied_other = copied and vim.uv.fs_copyfile(probe_path, other_path) ~= nil
+if copied_other then
+  pcall(vim.uv.fs_chmod, other_path, 493)
+end
+local old_cwd = vim.fn.getcwd()
+if copied_other then
+  vim.cmd("cd " .. vim.fn.fnameescape(other_dir))
+  local resolved = config.resolve_cmd("./" .. probe_name, probe_dir)
+  local function norm(p)
+    return p and vim.fn.fnamemodify(p, ":p"):gsub("\\", "/") or ""
+  end
+  ok(norm(resolved) == norm(probe_path), "resolve_cmd prefers the job cwd over Neovim's cwd")
+  vim.cmd("cd " .. vim.fn.fnameescape(old_cwd))
+end
+vim.fn.delete(other_dir, "rf")
 vim.fn.delete(probe_dir, "rf")
+
+-- 14) restart 沿用创建 Buffer 时的 cwd，:cd 之后不换目录
+local cwd_a = vim.fn.tempname() .. "-A"
+local cwd_b = vim.fn.tempname() .. "-B"
+vim.fn.mkdir(cwd_a, "p")
+vim.fn.mkdir(cwd_b, "p")
+ab.setup({
+  profiles = { long = { cmd = long_cmd } },
+  default_profile = "long",
+  close_on_exit = false,
+  auto_insert = false,
+})
+vim.cmd("cd " .. vim.fn.fnameescape(cwd_a))
+local cwd_buf = ab.open("long")
+local cwd_started = cwd_buf and vim.b[cwd_buf].agent_buffer.cwd
+vim.cmd("cd " .. vim.fn.fnameescape(cwd_b))
+local cwd_restarted = ab.restart()
+ok(cwd_restarted ~= nil, "restart works after :cd")
+ok(cwd_restarted and vim.b[cwd_restarted].agent_buffer.cwd == cwd_started,
+  "restart keeps the cwd used when the old buffer was created")
+if cwd_restarted then
+  vim.api.nvim_set_current_buf(cwd_restarted)
+  ab.kill()
+  vim.wait(2000, function()
+    local meta = vim.b[cwd_restarted] and vim.b[cwd_restarted].agent_buffer
+    return meta and meta.status == "exited"
+  end, 50)
+end
+vim.cmd("cd " .. vim.fn.fnameescape(old_cwd))
+vim.fn.delete(cwd_a, "rf")
+vim.fn.delete(cwd_b, "rf")
 
 -- 14) notify_on_exit：默认 "hidden" —— Agent 在后台（没有窗口显示）退出时才通知
 ab.setup({

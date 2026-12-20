@@ -261,14 +261,14 @@ local function agent_buffer_name(profile_name)
   return name
 end
 
-local function start_job_in_buffer(bufnr, profile_name)
+local function start_job_in_buffer(bufnr, profile_name, cwd_override)
   local opts = config.options
   local profile = opts.profiles[profile_name]
   if not profile or not profile.cmd or #profile.cmd == 0 then
     return nil, ("profile '%s' is not configured with a valid cmd"):format(tostring(profile_name))
   end
 
-  local cwd = profile.cwd or vim.fn.getcwd()
+  local cwd = cwd_override or profile.cwd or vim.fn.getcwd()
   -- cmd[1] 统一解析成可执行路径：Windows 上 npm CLI 只有 .cmd 变体，
   -- jobstart 不会自己补 PATHEXT（README 里的覆盖示例也因此能直接写裸命令）。
   local exe = config.resolve_cmd(profile.cmd[1], cwd)
@@ -622,7 +622,7 @@ local function wire_normal_scroll(bufnr)
 end
 
 -- 创建并显示一个新的 Agent Buffer（复用公共流程）。
-local function create_buffer(profile_name, smods)
+local function create_buffer(profile_name, smods, cwd)
   profile_name = profile_name or config.options.default_profile
 
   local previous_win = vim.api.nvim_get_current_win()
@@ -640,7 +640,7 @@ local function create_buffer(profile_name, smods)
     vim.bo[bufnr].scrollback = config.options.scrollback
     wire_term_esc(bufnr, profile_name)
     wire_normal_scroll(bufnr)
-    job_id, err = start_job_in_buffer(bufnr, profile_name)
+    job_id, err = start_job_in_buffer(bufnr, profile_name, cwd)
   end
 
   if not job_id then
@@ -743,7 +743,7 @@ function M.restart(opts)
   end
 
   -- 不能在已退出的 Terminal Buffer 里可靠重启；在当前窗口新建 Buffer，保留旧 Buffer。
-  local new_bufnr = create_buffer(meta.profile, opts.smods)
+  local new_bufnr = create_buffer(meta.profile, opts.smods, cwd)
   if new_bufnr then
     notify(("restarted profile '%s' in a new buffer%s (old buf %d kept)"):format(
       meta.profile,
@@ -911,23 +911,20 @@ local function target_agent_bufnr(opts)
       and vim.api.nvim_buf_is_valid(bufnr)
   end
   local cur = vim.api.nvim_get_current_buf()
-  if opts.profile then
-    if running(cur) and state.get(cur).profile == opts.profile then
+  if running(cur) then
+    if not opts.profile or state.get(cur).profile == opts.profile then
       return cur
     end
+  elseif state.get(cur) then
+    -- 当前 Buffer 就是已退出的 Agent：明确拒绝，别把内容发给另一个 Agent。
+    return nil
+  end
+  if opts.profile then
     local focused = state.last_focused()
     if running(focused) and state.get(focused).profile == opts.profile then
       return focused
     end
     return state.find_latest_alive(opts.profile)
-  end
-  if running(cur) then
-    return cur
-  end
-  -- 当前 Buffer 就是（已退出的）Agent：明确拒绝，别把内容发给另一个 Agent。
-  -- 从普通 Buffer 才走「最近聚焦 / 最近启动」的兜底。
-  if state.get(cur) then
-    return nil
   end
   local focused = state.last_focused()
   if running(focused) then
@@ -1073,6 +1070,7 @@ local function send_when_ready(bufnr, text, submit)
   -- bufnr 会被复用：只认启动时的那个 job，别把旧文件路径发给新 Agent。
   local token = (state.get(bufnr) or {}).job_id
 
+  local timer_id
   local function stop()
     local id = ready_timers[bufnr]
     if id then
@@ -1080,14 +1078,24 @@ local function send_when_ready(bufnr, text, submit)
       ready_timers[bufnr] = nil
     end
   end
+  local function stop_own()
+    if timer_id and ready_timers[bufnr] == timer_id then
+      pcall(vim.fn.timer_stop, timer_id)
+      ready_timers[bufnr] = nil
+    end
+  end
 
   stop()
-  ready_timers[bufnr] = vim.fn.timer_start(60, function()
+  timer_id = vim.fn.timer_start(60, function()
+    -- 新一次 send_when_ready 已经换掉 timer 时，旧回调不能再停掉新的。
+    if ready_timers[bufnr] ~= timer_id then
+      return
+    end
     -- timer 回调里抛错会每 60ms 刷一条，而且永远执行不到 stop()。
     local ok, err = pcall(function()
       local meta = state.get(bufnr)
       if not meta or meta.job_id ~= token then
-        stop()
+        stop_own()
         return
       end
       local alive = meta.status == "running" and vim.api.nvim_buf_is_valid(bufnr)
@@ -1103,17 +1111,18 @@ local function send_when_ready(bufnr, text, submit)
         end
       end
       if not alive or ready or elapsed >= timeout then
-        stop()
+        stop_own()
         if alive then
           M.send(text, { bufnr = bufnr, submit = submit })
         end
       end
     end)
     if not ok then
-      stop()
+      stop_own()
       notify("send_when_ready failed: " .. tostring(err), vim.log.levels.ERROR)
     end
   end, { ["repeat"] = -1 })
+  ready_timers[bufnr] = timer_id
 end
 
 ---在垂直分屏中打开 Agent，并把当前文件路径作为上下文发送给 Agent（不带行号）。
