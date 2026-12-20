@@ -1,4 +1,4 @@
--- 实验对象：Neovim Terminal Buffer 是否随窗口 resize 自适应（bug #3）。
+-- 验证对象：Neovim Terminal Buffer 是否随窗口 resize 自适应（bug #3）。
 -- 方法：终端里跑一个 node 脚本，打印 stdout 的 columns/rows（TUI 视角尺寸）；
 --       resize 窗口后再打印一次，对比是否变化。
 -- Run: nvim --headless -u NONE -l experiments/e6_resize.lua

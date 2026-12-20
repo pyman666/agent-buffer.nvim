@@ -1,8 +1,8 @@
--- Phase 4 发送 API 测试（headless，自断言）。
+-- 发送 API 测试（headless）。
 -- 覆盖：send() 的返回值契约、目标选择（当前 Agent Buffer / 最近运行中）、多行 bracketed paste 路径、
 --       非 Agent Buffer / 已退出 Agent 的拒绝、send_line/send_visual 的目标解析。
--- 注：字节级送达在 headless 下难以观测（见 e5_result.md），此处验证 API 契约与状态判断。
--- Run: nvim --headless -u NONE -l tests/phase4_send.lua
+-- 注：字节级送达在 headless 下难以观测，此处验证 API 契约与状态判断。
+-- Run: nvim --headless -u NONE -l tests/send.lua
 
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
@@ -92,10 +92,10 @@ vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "xt", false)
 ab.send = original_send
 
 if #failures == 0 then
-  print(("Phase 4 send: ALL %d PASSED"):format(passed))
+  print(("send: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")
 else
-  print(("Phase 4 send: %d passed, %d FAILED:"):format(passed, #failures))
+  print(("send: %d passed, %d FAILED:"):format(passed, #failures))
   for _, f in ipairs(failures) do
     print("  - " .. f)
   end

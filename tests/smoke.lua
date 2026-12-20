@@ -1,11 +1,10 @@
--- Phase 1 基础验收测试（headless，自断言）。
--- 覆盖 dev-plan.md Phase 1 验收标准：
+-- 基础测试（headless）：启动、退出、文件刷新。
 --   1. :AgentBuffer 启动默认 profile，vim.b.agent_buffer.status == "running"
 --   2. 隐藏/关闭显示该 Buffer 的窗口后，jobwait == -1（进程仍在运行）
 --   3. 进程退出后 Buffer 仍然有效，且 exit_code 已设置
 --   4. 磁盘上被外部修改的未修改 Buffer 由 0.13 原生 autoread 自动刷新；已修改 Buffer 不被覆盖
 --   5. 无外部插件依赖（仅 require 本插件模块）
--- Run: nvim --headless -u NONE -l tests/phase1_smoke.lua
+-- Run: nvim --headless -u NONE -l tests/smoke.lua
 
 -- 把本仓库加入 rtp，使 require("agent-buffer") 可解析
 local repo_root = vim.fn.getcwd()
@@ -31,13 +30,13 @@ end
 local function finalize()
   if #failures == 0 then
     if skipped > 0 then
-      print(("Phase 1 smoke: %d PASSED, %d SKIPPED"):format(passed, skipped))
+      print(("smoke: %d PASSED, %d SKIPPED"):format(passed, skipped))
     else
-      print(("Phase 1 smoke: ALL %d PASSED"):format(passed))
+      print(("smoke: ALL %d PASSED"):format(passed))
     end
     vim.cmd("qa!")
   else
-    print(("Phase 1 smoke: %d passed, %d FAILED:"):format(passed, #failures))
+    print(("smoke: %d passed, %d FAILED:"):format(passed, #failures))
     for _, f in ipairs(failures) do
       print("  - " .. f)
     end

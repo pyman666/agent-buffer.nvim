@@ -323,7 +323,7 @@ statusline、bufferline 等插件可基于这些自行集成。
 （`:bprevious`/`:bnext`）切 buffer——这会把 Agent 在当前窗口里**再显示一份**，而不是跳到它的 tab。
 tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东西都在同一个 tab 里的布局（`:vertical`/`:horizontal`）。
 
-**`gg` / `k` 可能翻不到 Agent 更早的输出**（实验 E7；滚轮默认已转发，见下）。
+**`gg` / `k` 可能翻不到 Agent 更早的输出**（滚轮默认已转发，见下）。
 
 这里有两件事，原因可能不同：
 
@@ -353,21 +353,17 @@ tab 式布局请用 `gt`/`gT` 在 Agent 之间切换；`H`/`L` 适合所有东�
 
 这**不是插件的 bug**，`scrollback` 选项也管不到（它管的是终端 buffer 自己的 scrollback）。
 
-## 实验记录
-
-`experiments/` 下是早期设计决策用的探测脚本（E1 文件刷新、E2 触发策略、E3 Restart、E4 删除生命周期、E5 多行发送、E6 resize、E7 scrollback/备用屏，以及后续补充的探测）。其中 E1/E2 针对 0.13 之前的 `checktime` 方案；0.13 起改用原生 `autoread`。
-
 ## 测试
 
 ```sh
-nvim --headless -u NONE -l tests/phase1_smoke.lua    # 核心启动/退出/文件刷新
-nvim --headless -u NONE -l tests/phase2_lifecycle.lua # 多实例/restart/kill/删除清理
-nvim --headless -u NONE -l tests/phase4_send.lua     # send API 契约
-nvim --headless -u NONE -l tests/phase5_ux.lua       # close_on_exit / open_current_file / 光标
-nvim --headless -u NONE -l tests/phase6_normal_scroll.lua # 滚轮与 j/k 转发
-nvim --headless -u NONE -l tests/phase7_features.lua # send!submit / :AgentBufferSend / list() / health
-nvim --headless -u NONE -l tests/phase8_regressions.lua # 弹窗 pattern 降级 / 发送目标 / chansend 失败
-nvim --headless -u NONE -l tests/pi_smoke.lua        # 真实 pi 启动+输出
+nvim --headless -u NONE -l tests/smoke.lua         # 核心启动/退出/文件刷新
+nvim --headless -u NONE -l tests/lifecycle.lua     # 多实例/restart/kill/删除清理
+nvim --headless -u NONE -l tests/send.lua          # send API 契约
+nvim --headless -u NONE -l tests/ux.lua            # close_on_exit / open_current_file / 光标
+nvim --headless -u NONE -l tests/normal_scroll.lua # 滚轮与 j/k 转发
+nvim --headless -u NONE -l tests/features.lua      # send!submit / :AgentBufferSend / list() / health
+nvim --headless -u NONE -l tests/regressions.lua   # 弹窗 pattern 降级 / 发送目标 / chansend 失败
+nvim --headless -u NONE -l tests/pi_smoke.lua      # 真实 pi 启动+输出
 ```
 
 ## 许可

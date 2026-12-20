@@ -1,10 +1,10 @@
--- Phase 6 Normal 模式滚轮转发测试（headless，自断言）。
+-- Normal 模式滚轮转发测试（headless）。
 -- 覆盖：wheel_sequence() 的 SGR 序列构造（方向/坐标/count/clamp）、scroll() 的契约
 --       （运行中 Agent 返回 true、非 Agent/已退出返回 false）、normal_scroll 配置开关是否
 --       决定 <ScrollWheelUp>/<ScrollWheelDown> 映射的存在。
--- 注：真实 Agent 是否据此滚动其内部历史需在交互式 GUI + 真实 PTY 下验证（见 e7 文档）；
+-- 注：真实 Agent 是否据此滚动其内部历史需在交互式 GUI + 真实 PTY 下验证；
 --     headless 下只验证序列构造与 API 契约。
--- Run: nvim --headless -u NONE -l tests/phase6_normal_scroll.lua
+-- Run: nvim --headless -u NONE -l tests/normal_scroll.lua
 
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
@@ -286,10 +286,10 @@ if esc6 and esc6.callback then
 end
 
 if #failures == 0 then
-  print(("Phase 6 normal scroll: ALL %d PASSED"):format(passed))
+  print(("normal_scroll: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")
 else
-  print(("Phase 6 normal scroll: %d passed, %d FAILED:"):format(passed, #failures))
+  print(("normal_scroll: %d passed, %d FAILED:"):format(passed, #failures))
   for _, f in ipairs(failures) do
     print("  - " .. f)
   end

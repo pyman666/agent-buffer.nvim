@@ -1,9 +1,9 @@
--- Phase 7 功能测试（headless，自断言）。
+-- 功能测试（headless）。
 -- 覆盖：send{submit}、:AgentBufferSend（参数 / range / bang）、profile 补全、list/is_agent_buffer、
 --       state.prune、scroll silent、close_on_exit="always"、open_current_file 等首屏再发送、
 --       非法 ready_pattern 的兜底、restart 与 close_on_exit 的交互、restart 前的 cmd 校验、
 --       resolve_cmd 对相对路径 cmd 的 cwd 解析、notify_on_exit（hidden / always / 可见时不吵）。
--- Run: nvim --headless -u NONE -l tests/phase7_features.lua
+-- Run: nvim --headless -u NONE -l tests/features.lua
 
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
@@ -317,10 +317,10 @@ ok(#notices == 2, "notify_on_exit='always' also notifies while the buffer is on 
 vim.notify = orig_notify3
 
 if #failures == 0 then
-  print(("Phase 7 features: ALL %d PASSED"):format(passed))
+  print(("features: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")
 else
-  print(("Phase 7 features: %d passed, %d FAILED:"):format(passed, #failures))
+  print(("features: %d passed, %d FAILED:"):format(passed, #failures))
   for _, f in ipairs(failures) do
     print("  - " .. f)
   end

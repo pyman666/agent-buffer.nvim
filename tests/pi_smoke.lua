@@ -1,4 +1,4 @@
--- 验证真实 Agent（pi）能在 Terminal Buffer 中启动并产生输出（Phase 1 可用原型目标）。
+-- 验证真实 Agent（pi）能在 Terminal Buffer 中启动并产生输出。
 -- Run: nvim --headless -u NONE -l tests/pi_smoke.lua
 
 local repo_root = vim.fn.getcwd()

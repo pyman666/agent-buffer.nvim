@@ -36,7 +36,7 @@ M.defaults = {
   profiles = {},
   -- 默认 profile：nil 时 setup 会挑一个内置的（claude 优先，否则第一个），无需用户手写。
   default_profile = nil,
-  -- 创建/打开 Agent Buffer 时是否自动进入 Terminal Mode（Phase 3 最终默认：false）
+  -- 创建/打开 Agent Buffer 时是否自动进入 Terminal Mode
   auto_insert = false,
   -- 在 Agent Buffer 上把 <Esc> 映射为退出 Terminal Mode（<C-\><C-n>）。
   -- 仅 buffer-local（只作用 Agent Buffer，不影响其他终端），herdr 风格一键切回 Normal。
@@ -52,7 +52,7 @@ M.defaults = {
   -- 主动停止（restart / kill）与退出 Neovim 时不通知：前者是你自己按的，后者窗口都没了。
   notify_on_exit = "hidden",
   -- Normal 模式下把滚轮转发给 Agent（用 chansend 发序列），让 Agent 滚自己的历史。
-  -- 背景（E7）：map_esc 退出到 Normal 后，滚轮由 Neovim 处理、不再交给 Agent，于是「滚轮失效」。
+  -- 背景：map_esc 退出到 Normal 后，滚轮由 Neovim 处理、不再交给 Agent，于是「滚轮失效」。
   -- 开启后，在 Agent Buffer 的 Normal 模式滚轮会驱动 Agent 自己滚动，无需切回 Terminal Mode。
   -- 仅作用于 Agent Buffer（buffer-local），不影响普通 Buffer 的滚轮。
   normal_scroll = true,

@@ -1,7 +1,7 @@
--- Phase 5 UX 行为测试（headless，自断言）。
+-- UX 行为测试（headless）。
 -- 覆盖：close_on_exit（Agent 正常退出关闭 Buffer/窗口）、open_current_file（vsplit + 发送上下文）、
 --       光标定位到底部（auto_insert 时）。
--- Run: nvim --headless -u NONE -l tests/phase5_ux.lua
+-- Run: nvim --headless -u NONE -l tests/ux.lua
 
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
@@ -56,7 +56,7 @@ ok(#vim.api.nvim_list_wins() == wins_before + 1, "open_current_file created a ve
 ok(vim.b[abuf].agent_buffer and vim.b[abuf].agent_buffer.status == "running", "open_current_file agent running")
 
 -- 4) auto_insert=true：打开不报错且 Buffer 有效/运行。
---    注：startinsert 在 headless 下是 no-op（模式不切换，见 e6_result），
+--    注：startinsert 在 headless 下是 no-op（模式不切换），
 --        Terminal Mode 的实际切换是交互式行为（TUI Agent 会把光标放到输入框）。
 vim.cmd("enew")
 vim.api.nvim_set_current_buf(abuf)
@@ -134,10 +134,10 @@ end
 vim.notify = original_notify
 
 if #failures == 0 then
-  print(("Phase 5 UX: ALL %d PASSED"):format(passed))
+  print(("ux: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")
 else
-  print(("Phase 5 UX: %d passed, %d FAILED:"):format(passed, #failures))
+  print(("ux: %d passed, %d FAILED:"):format(passed, #failures))
   for _, f in ipairs(failures) do
     print("  - " .. f)
   end

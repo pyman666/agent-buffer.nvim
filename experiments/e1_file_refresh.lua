@@ -2,7 +2,6 @@
 --     加防抖后对可刷新 Buffer 执行 checktime，能刷新文件吗？
 --     漏刷的情况（写盘后不再有输出）有哪些？
 -- Run: nvim --headless -u NONE -l experiments/e1_file_refresh.lua
--- Result record: experiments/e1_result.md
 
 local function log(msg)
   print("[E1] " .. msg)

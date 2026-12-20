@@ -1,9 +1,8 @@
--- Phase 2 生命周期验收测试（headless，自断言）。
--- 覆盖 dev-plan.md Phase 2 验收标准：
+-- 生命周期测试（headless）：多实例、重启、kill、删除清理。
 --   - 同一 profile 的两个 Buffer 独立运行；重启其中一个不影响另一个。
 --   - Restart 后旧 Buffer 保持完整，其他 Window 不受影响。
 --   - kill / 强制删除（bdelete!）不报错，内部状态被清理。
--- Run: nvim --headless -u NONE -l tests/phase2_lifecycle.lua
+-- Run: nvim --headless -u NONE -l tests/lifecycle.lua
 
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
@@ -71,7 +70,7 @@ local extra_b = ab.restart({ kill_old = false })
 ok(extra_b ~= nil and extra_b ~= new_b, "restart(kill_old=false) still returns a new buffer")
 ok(alive(j_new), "restart(kill_old=false) keeps the current process running")
 
--- 4) 强制删除运行中的 Agent Buffer（E4）：不报错，状态被清理，job 被杀
+-- 4) 强制删除运行中的 Agent Buffer：不报错，状态被清理，job 被杀
 local b3 = ab.open("long")
 local j3 = vim.b[b3].agent_buffer.job_id
 ok(state.get(b3) ~= nil, "state entry exists before bdelete!")
@@ -90,10 +89,10 @@ end
 vim.wait(500)
 
 if #failures == 0 then
-  print(("Phase 2 lifecycle: ALL %d PASSED"):format(passed))
+  print(("lifecycle: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")
 else
-  print(("Phase 2 lifecycle: %d passed, %d FAILED:"):format(passed, #failures))
+  print(("lifecycle: %d passed, %d FAILED:"):format(passed, #failures))
   for _, f in ipairs(failures) do
     print("  - " .. f)
   end

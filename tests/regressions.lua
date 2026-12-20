@@ -1,10 +1,10 @@
--- Phase 8 回归测试（headless，自断言）。
+-- 回归测试（headless）。
 -- 覆盖：非法 dialog_pattern / input_marker / dialog_hint 的降级（不能每次按 <Esc> 都抛 Lua 错）、
 --       chansend 失败不能谎报成功、send("") + submit 必须真的按回车、已退出的 Agent Buffer
 --       不回落到别的 Agent、发送目标「最近聚焦」优先于「最近启动」、
 --       profile.scroll_send 覆盖 j/k 边界转发、cmd[1] 在 jobstart 前走 resolve_cmd、
 --       :checkhealth 对 profile 字段的校验。
--- Run: nvim --headless -u NONE -l tests/phase8_regressions.lua
+-- Run: nvim --headless -u NONE -l tests/regressions.lua
 
 local repo_root = vim.fn.getcwd()
 vim.opt.rtp:prepend(repo_root)
@@ -356,10 +356,10 @@ ok(
 )
 
 if #failures == 0 then
-  print(("Phase 8 regressions: ALL %d PASSED"):format(passed))
+  print(("regressions: ALL %d PASSED"):format(passed))
   vim.cmd("qa!")
 else
-  print(("Phase 8 regressions: %d passed, %d FAILED:"):format(passed, #failures))
+  print(("regressions: %d passed, %d FAILED:"):format(passed, #failures))
   for _, f in ipairs(failures) do
     print("  - " .. f)
   end

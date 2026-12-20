@@ -241,7 +241,7 @@ local function on_job_exit(bufnr, profile_name, code)
       end)
     end
   else
-    -- Buffer 已被删除/wipe（E4：bdelete!/bwipeout! 会杀死进程并先删 Buffer）
+    -- Buffer 已被删除/wipe（bdelete!/bwipeout! 会杀死进程并先删 Buffer）
     intentional_stops[bufnr] = nil
     state.clear(bufnr)
   end
@@ -469,7 +469,7 @@ local function bottom_has_hint(hints)
 end
 
 -- Terminal Mode 的 buffer-local <Esc>：默认一键回 Normal（herdr 风格）。profile 配了以下任一判据时
--- 智能分流（E8）——判定 Agent 正处于弹窗/菜单（不能输入）就把 Esc 原样发给 Agent 关闭它：
+-- 智能分流——判定 Agent 正处于弹窗/菜单（不能输入）就把 Esc 原样发给 Agent 关闭它：
 --   input_marker  （输入框左边框字符，如 "┃"）光标行、光标左侧没有它 => 弹窗；适合真实光标在输入框的
 --                  Agent（opencode/copilot）。
 --   dialog_hint   （纯文本，如 "Esc to close"，不分大小写）底部几行出现 => 弹窗；适合隐藏光标的 Agent（claude）。
@@ -538,7 +538,7 @@ local function wire_term_esc(bufnr, profile_name)
   })
 end
 
--- 在 Agent Buffer 上做 buffer-local 的 Normal Mode 滚轮映射（E7：转发滚轮给 Agent）。
+-- 在 Agent Buffer 上做 buffer-local 的 Normal Mode 滚轮映射（转发滚轮给 Agent）。
 -- 背景：map_esc 退出到 Normal 后，滚轮由 Neovim 处理、不再交给 Agent，于是「滚轮失效」。
 -- 这里把 Normal 模式的 <ScrollWheelUp>/<ScrollWheelDown> 转成 SGR 鼠标滚轮序列，
 -- 用 chansend 发给 Agent，让 Agent 滚自己的历史视图。仅作用于 Agent Buffer。
@@ -675,7 +675,7 @@ function M.open(profile_name, opts)
   profile_name = profile_name or config.options.default_profile
   state.prune()
 
-  -- 复用该 profile 最近使用且仍存活的 Buffer（Phase 2 行为）。
+  -- 复用该 profile 最近使用且仍存活的 Buffer。
   local existing = state.find_latest_alive(profile_name)
   if existing and vim.api.nvim_buf_is_valid(existing) then
     local placeholder = open_window_for(opts.smods)
@@ -742,7 +742,7 @@ function M.restart(opts)
     end
   end
 
-  -- E3：不能在已退出的 Terminal Buffer 里可靠重启；在当前窗口新建 Buffer，保留旧 Buffer。
+  -- 不能在已退出的 Terminal Buffer 里可靠重启；在当前窗口新建 Buffer，保留旧 Buffer。
   local new_bufnr = create_buffer(meta.profile, opts.smods)
   if new_bufnr then
     notify(("restarted profile '%s' in a new buffer%s (old buf %d kept)"):format(
@@ -776,7 +776,7 @@ function M.kill()
   return true
 end
 
----向 Agent Buffer 发送文本（E5 决策：chansend + 多行时 bracketed paste）。
+---向 Agent Buffer 发送文本（chansend；多行用 bracketed paste）。
 ---@param text string
 ---@param opts? { bufnr?: integer, submit?: boolean, silent?: boolean } submit 为 true 时末尾补回车（直接提交）
 ---@return boolean 真正送出去了才为 true（job 刚好退出时 chansend 会失败）
@@ -815,7 +815,7 @@ function M.send(text, opts)
   return chansend(meta.job_id, data, { silent = opts.silent })
 end
 
----构造「滚动」转义序列（E7：Normal 模式下转发给 Agent，让 Agent 滚自己的历史）。
+---构造「滚动」转义序列（Normal 模式下转发给 Agent，让 Agent 滚自己的历史）。
 ---opencode/pi 实测对鼠标序列（sgr/x10）都无反应，故也支持键盘滚动键（page/arrow）：
 ---  "sgr"  = SGR 鼠标滚轮 `CSI < 64/65 ; x ; y M`（需 Agent 开 ?1006h）。
 ---  "x10"  = X10 鼠标 `CSI M` + `(b+32)(x+32)(y+32)`（需 Agent 开 ?1000h）。
@@ -853,7 +853,7 @@ function M.wheel_sequence(dir, col, row, count, send)
   return one:rep(count)
 end
 
----把滚轮事件转发给 Agent（Normal 模式下让 Agent 滚自己的历史，E7）。
+---把滚轮事件转发给 Agent（Normal 模式下让 Agent 滚自己的历史）。
 ---@param dir "up"|"down"
 ---@param opts? { bufnr?: integer, col?: integer, row?: integer, count?: integer, send?: string, silent?: boolean }
 ---@return boolean

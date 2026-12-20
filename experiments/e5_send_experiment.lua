@@ -1,7 +1,7 @@
--- E5（Phase 4 第一项任务）：向 Agent Terminal 发送多行文本，对比三种方式：
+-- E5：向 Agent Terminal 发送多行文本，对比三种方式：
 --   A) nvim_paste(text, true, -1)        —— Neovim 粘贴 API
 --   B) chansend(job, "\27[200~..text.."\27[201~") —— 手动 bracketed paste
---   C) chansend(job, text)               —— 原始换行（计划里明言不要盲目用）
+--   C) chansend(job, text)               —— 原始换行（不推荐）
 -- 子进程：node，raw mode（像 TUI Agent），把 stdin 收到的字节逐 chunk 追加写入 argv[1] 日志文件。
 -- 注意：Windows jobstart 会把多行 node -e 脚本的引号/换行弄乱，故把子进程脚本写入文件再运行。
 -- Run: nvim --headless -u NONE -l experiments/e5_send_experiment.lua
