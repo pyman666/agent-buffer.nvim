@@ -23,6 +23,7 @@ local function builtin_profiles()
     opencode = { cmd = { exe("opencode") }, input_marker = "┃", scroll_send = "opencode_line" },
     codex    = { cmd = { exe("codex") }, dialog_hint = { "esc clear search/close", "esc back" } },
     copilot  = { cmd = { exe("copilot") }, input_marker = "┃" },
+    rovo     = { cmd = { exe("rovo") } },
   }
 end
 

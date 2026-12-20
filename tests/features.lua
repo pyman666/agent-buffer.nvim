@@ -54,6 +54,12 @@ vim.fn.chansend = orig_chansend
 -- 2) profile 补全（内置 + 用户 profile）
 local completions = vim.fn.getcompletion("AgentBuffer cl", "cmdline")
 ok(vim.tbl_contains(completions, "claude"), "AgentBuffer completes built-in profile 'claude'")
+ok(vim.tbl_contains(vim.fn.getcompletion("AgentBuffer ro", "cmdline"), "rovo")
+  and vim.tbl_contains(vim.fn.getcompletion("AgentBufferNew ro", "cmdline"), "rovo"),
+  "AgentBuffer and AgentBufferNew complete the built-in Rovo profile")
+local rovo = require("agent-buffer.config").options.profiles.rovo
+ok(rovo and vim.deep_equal(rovo.cmd, { is_win and "rovo.cmd" or "rovo" }),
+  "Rovo uses its platform launcher without restore flags")
 ok(vim.tbl_contains(vim.fn.getcompletion("AgentBufferNew lo", "cmdline"), "long"),
   "AgentBufferNew completes user profile 'long'")
 

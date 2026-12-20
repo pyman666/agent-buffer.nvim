@@ -38,7 +38,7 @@ plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, us
 | | **agent-buffer.nvim** | [sidekick.nvim](https://github.com/folke/sidekick.nvim) | [claudecode.nvim](https://github.com/coder/claudecode.nvim) | [claude-code.nvim](https://github.com/greggh/claude-code.nvim) |
 |---|---|---|---|---|
 | Scope | any CLI agent as a terminal buffer | Copilot NES + AI CLI wrapper | Claude Code IDE protocol | Claude Code in a window |
-| Agents | any (5 built in) | ~11 built in | Claude Code only | Claude Code only |
+| Agents | any (6 built in) | ~11 built in | Claude Code only | Claude Code only |
 | Neovim ↔ agent link | plain terminal buffer | plugin-managed terminal window | WebSocket MCP (the protocol the VS Code extension uses) | plugin-managed terminal window |
 | Diff review | – | inline/block diff, hunk navigation | native Neovim diff, `:w` accepts | – |
 | Who owns buffers/windows/tabs | Neovim (`:ls`, `:bdelete!`, `:split`, `:tab`) | the plugin | the plugin (split + diff windows) | the plugin (split/float) |
@@ -90,9 +90,12 @@ loads, but file changes no longer reload on their own.
 }
 ```
 
-**Popular Agent profiles are built in, out of the box** (no hand-writing): `pi`, `claude`, `opencode`, `codex`, `copilot` (GitHub Copilot CLI).
+**Popular Agent profiles are built in, out of the box** (no hand-writing): `pi`, `claude`, `opencode`, `codex`, `copilot` (GitHub Copilot CLI), `rovo` (Atlassian Rovo CLI).
 Commands are adapted per OS (Windows uses the `.cmd` variant to avoid E903; macOS/Linux use the bare command name).
 If `default_profile` is omitted, `claude` is picked automatically (otherwise the first one).
+
+With [Rovo CLI](https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta) on your PATH,
+use `:AgentBuffer rovo` to open or reuse a terminal. `:AgentBufferNew rovo` starts another one.
 
 To override or add profiles and enable session resume, pass `profiles` (deep-merged with the built-ins:
 same name overrides, new names are added):
@@ -130,7 +133,7 @@ Windows `.cmd` variant) and the current Agent buffers.
 ## Quick start
 
 ```lua
--- 1) Install + one line of config (pi/claude/opencode/codex/copilot built in, out of the box)
+-- 1) Install + one line of config (pi/claude/opencode/codex/copilot/rovo built in, out of the box)
 require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
@@ -171,6 +174,7 @@ plugin sends `<Esc>` to the Agent when it recognizes a dialog, and returns to No
 | `claude` | `Esc to close` / `Esc to clear` near the bottom of the screen |
 | `pi` | the `/resume` search row, or `escape/ctrl+c to cancel` near the bottom |
 | `codex` | `esc clear search/close` / `esc back` near the bottom |
+| `rovo` | No dialog detection. `<Esc>` returns to Normal Mode by default. |
 
 Custom profiles can opt in with any of:
 
@@ -258,7 +262,7 @@ vim.keymap.set("t", "<C-]>", "<Plug>(AgentBufferSendEsc)", { remap = true })    
 
 With several Agent profiles, a two-level "action + agent" scheme is the least effort:
 `<leader>a` + action + agent. Actions `v`/`s`/`t`/`f` = vertical split / horizontal split / new tab / current
-file; agents `p`/`c`/`o`/`x`/`g` = pi / claude / opencode / codex / copilot. Every combo completes to 3 keys with no bare
+file; agents `p`/`c`/`o`/`x`/`g`/`r` = pi / claude / opencode / codex / copilot / rovo. Every combo completes to 3 keys with no bare
 2-key prefix, so there is no multi-key timeout delay.
 
 ```lua
@@ -268,6 +272,7 @@ local agents = {
   o = { profile = "opencode", name = "opencode" },
   x = { profile = "codex",    name = "codex" },
   g = { profile = "copilot",  name = "copilot" },
+  r = { profile = "rovo",     name = "rovo" },
 }
 local actions = {
   v = { desc = "vertical split", open = function(prof) vim.cmd("vertical AgentBuffer " .. prof) end },

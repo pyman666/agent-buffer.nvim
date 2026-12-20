@@ -36,7 +36,7 @@
 | | **agent-buffer.nvim** | [sidekick.nvim](https://github.com/folke/sidekick.nvim) | [claudecode.nvim](https://github.com/coder/claudecode.nvim) | [claude-code.nvim](https://github.com/greggh/claude-code.nvim) |
 |---|---|---|---|---|
 | 定位 | 任意 CLI Agent 即终端 Buffer | Copilot NES + AI CLI 封装 | Claude Code 的 IDE 协议 | Claude Code 窗口 |
-| 支持的 Agent | 任意（内置 5 个） | 内置约 11 个 | 仅 Claude Code | 仅 Claude Code |
+| 支持的 Agent | 任意（内置 6 个） | 内置约 11 个 | 仅 Claude Code | 仅 Claude Code |
 | Neovim ↔ Agent 的连接 | 普通终端 Buffer | 插件托管的终端窗口 | WebSocket MCP（与 VS Code 扩展同一协议） | 插件托管的终端窗口 |
 | diff 审阅 | – | inline/block diff + hunk 导航 | 原生 diff，`:w` 即接受 | – |
 | Buffer/Window/Tab 归属 | Neovim（`:ls`、`:bdelete!`、`:split`、`:tab`） | 插件 | 插件（split + diff 窗口） | 插件（split/float） |
@@ -87,9 +87,12 @@
 }
 ```
 
-**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`、`copilot`（GitHub Copilot CLI）。
+**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`、`copilot`（GitHub Copilot CLI）、`rovo`（Atlassian Rovo CLI）。
 命令按 OS 自动适配（Windows 用 `.cmd` 变体避 E903，macOS/Linux 用原命令名）。
 默认 profile 不填时自动挑 `claude`（否则取第一个）。
+
+将 [Rovo CLI](https://community.atlassian.com/forums/discussion/3315222/introducing-rovo-cli-beta) 加入 PATH 后，
+用 `:AgentBuffer rovo` 打开或复用终端，用 `:AgentBufferNew rovo` 新开一个终端。
 
 想覆盖或追加 profile、加会话恢复，传 `profiles`（与内置**深度合并**，同名覆盖、新增追加）：
 
@@ -125,7 +128,7 @@ require("agent-buffer").setup({
 ## 快速开始
 
 ```lua
--- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex/copilot，开箱即用）
+-- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex/copilot/rovo，开箱即用）
 require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
@@ -164,6 +167,7 @@ Agent 就是普通 Terminal Buffer：`<C-\><C-n>` 返回 Normal，`:hide`/`:spli
 | `claude` | 屏幕底部附近出现 `Esc to close` / `Esc to clear` |
 | `pi` | `/resume` 的搜索行，或底部附近出现 `escape/ctrl+c to cancel` |
 | `codex` | 底部附近出现 `esc clear search/close` / `esc back` |
+| `rovo` | 不检测弹窗，默认按 `<Esc>` 返回 Normal 模式 |
 
 自定义 profile 可任选以下判据开启：
 
@@ -245,7 +249,7 @@ vim.keymap.set("t", "<C-]>", "<Plug>(AgentBufferSendEsc)", { remap = true })    
 ### 多 Agent 绑定示例
 
 内置了多个 Agent profile 时，用「动作 + agent」的两级键位最省心：`<leader>a` + 动作 + agent。
-动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x`/`g` = pi / claude / opencode / codex / copilot。
+动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x`/`g`/`r` = pi / claude / opencode / codex / copilot / rovo。
 每个组合都补全到 3 键，没有裸 2 键前缀，不会有多键 timeout 延迟。
 
 ```lua
@@ -255,6 +259,7 @@ local agents = {
   o = { profile = "opencode", name = "opencode" },
   x = { profile = "codex",    name = "codex" },
   g = { profile = "copilot",  name = "copilot" },
+  r = { profile = "rovo",     name = "rovo" },
 }
 local actions = {
   v = { desc = "vertical split", open = function(prof) vim.cmd("vertical AgentBuffer " .. prof) end },
