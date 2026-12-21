@@ -22,7 +22,7 @@
 不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制，
 插件只提供少量面向 Agent 的默认行为、生命周期命令与扩展点。
 
-## ✨ Agent 之间可以直接对话
+## 🆕 新功能：Agent 之间可以直接对话 👇
 
 **一个 Neovim，多个 Agent——开箱就能互相发消息。**
 
@@ -40,6 +40,25 @@
 只不过这个终端 Buffer 现在能跟编辑器里的每一个 Agent 对话。
 
 完整用法和少量限制见下方 [与其他 Agent 通信](#与其他-agent-通信)。
+
+## 常规功能 👇
+
+新的通信层之下，核心依然是一个刻意保持小巧、原生的 Agent 终端 Buffer：
+
+- **任意 CLI Agent 即普通终端 Buffer** — Buffer、Window、Tab 100% 归 Neovim（`:ls`、`:split`、`:tab`、
+  `:bdelete!`），不做聊天界面，也不做 Agent 管理器
+- **内置 5 个常用 profile，开箱即用** — `pi`、`claude`、`opencode`、`codex`、`copilot`；命令按 OS 自动
+  适配（Windows 用 `.cmd`），支持自定义 profile 与 `env` / `cwd`，会话恢复用 CLI 自己的参数
+- **编辑器 → Agent 发送** — `:AgentBufferSend[!]`、发送当前行或 Visual 选区，`open_current_file()` 一键
+  打开 Agent 并把当前文件路径作为上下文发给它
+- **Agent 生命周期** — `:AgentBuffer`、`:AgentBufferNew`、`:AgentBufferRestart`（先确认新命令可运行再停旧
+  进程）、`:AgentBufferKill`，以及可选的退出自动关闭与退出通知
+- **滚动转发** — Normal 模式下滚轮和 `j`/`k` 转发给 Agent，滚它自己的历史，而不是滚一份过时的终端快照
+- **智能 `<Esc>`** — 一键离开 Terminal Mode；Agent 正在显示弹窗、且 profile 声明了弹窗提示 / pattern /
+  input_marker 时，`<Esc>` 改为发给 Agent 关闭弹窗
+- **原生文件刷新** — Agent 改动的文件通过 Neovim 0.13 由 filewatcher 驱动的 `autoread` 自动重载；未保存
+  的修改不会被覆盖
+- **零依赖、无全局 keymap** — 公开 Lua API、`<Plug>` 映射以及 `:checkhealth agent-buffer`
 
 ## 演示视频
 

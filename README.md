@@ -23,7 +23,7 @@ Not tied to any specific Agent, no chat UI, no Agent manager. Buffers, windows, 
 Neovim's native mechanisms. The plugin only adds a handful of Agent-oriented defaults, lifecycle
 commands, and extension points.
 
-## ✨ Agents that talk to each other
+## 🆕 New feature: Agents that talk to each other 👇
 
 **One Neovim, many Agents — and they can message each other out of the box.**
 
@@ -43,6 +43,27 @@ command. It is still just a terminal buffer; that terminal buffer can now talk t
 editor.
 
 Jump to [Talking to another Agent](#talking-to-another-agent) for the full details and the few limits.
+
+## Everyday features 👇
+
+Under the new messaging layer, the core is still a deliberately small, native Agent terminal buffer:
+
+- **Any CLI Agent as a plain terminal buffer** — buffers, windows and tabs stay 100% Neovim (`:ls`, `:split`,
+  `:tab`, `:bdelete!`); no chat UI, no Agent manager
+- **Five built-in profiles, ready to run** — `pi`, `claude`, `opencode`, `codex`, `copilot`; per-OS command
+  resolution (`.cmd` on Windows), custom profiles with `env` / `cwd`, session resume via the CLI's own flags
+- **Editor → Agent sending** — `:AgentBufferSend[!]`, send the current line or Visual selection, and
+  `open_current_file()` to open an Agent and hand it the file path as context
+- **Agent lifecycle** — `:AgentBuffer`, `:AgentBufferNew`, `:AgentBufferRestart` (checks that the new command
+  is runnable before stopping the old process), `:AgentBufferKill`, plus optional close-on-exit and exit
+  notifications
+- **Scroll forwarding** — mouse wheel and `j`/`k` in Normal Mode scroll the Agent's own history instead of a
+  stale terminal buffer
+- **Smart `<Esc>`** — one key leaves Terminal Mode; when the Agent is showing a dialog and the profile declares
+  a dialog hint, pattern or input marker, `<Esc>` closes the dialog instead
+- **Native file refresh** — files changed by the Agent reload automatically through Neovim 0.13's
+  filewatcher-driven `autoread`; unsaved edits are never overwritten
+- **Zero dependencies, no global keymaps** — public Lua APIs, `<Plug>` mappings and `:checkhealth agent-buffer`
 
 ## Demo
 
