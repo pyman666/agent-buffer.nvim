@@ -79,8 +79,8 @@ plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, us
 
 | | **agent-buffer.nvim** | [sidekick.nvim](https://github.com/folke/sidekick.nvim) | [claudecode.nvim](https://github.com/coder/claudecode.nvim) | [claude-code.nvim](https://github.com/greggh/claude-code.nvim) |
 |---|---|---|---|---|
-| Scope | any CLI agent as a terminal buffer | Copilot NES + AI CLI wrapper | Claude Code IDE protocol | Claude Code in a window |
-| Agents | any (5 built in) | ~11 built in | Claude Code only | Claude Code only |
+| Scope | any CLI agent as a terminal buffer, with built-in Agent ↔ Agent messaging | Copilot NES + AI CLI wrapper | Claude Code IDE protocol | Claude Code in a window |
+| Agents | any | ~11 built in | Claude Code only | Claude Code only |
 | Agent ↔ Agent messaging | built in: any Agent can message any other through Neovim (no MCP, no extra process) | – | – | – |
 | Neovim ↔ agent link | plain terminal buffer | plugin-managed terminal window | WebSocket MCP (the protocol the VS Code extension uses) | plugin-managed terminal window |
 | Diff review | – | inline/block diff, hunk navigation | native Neovim diff, `:w` accepts | – |
