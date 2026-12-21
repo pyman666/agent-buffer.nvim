@@ -148,7 +148,7 @@ ok(vim.api.nvim_buf_is_valid(kept_buf) and vim.b[kept_buf].agent_buffer.exit_cod
 
 -- 9) open_current_file：等首屏（ready_pattern）后再发送
 ab.setup({
-  profiles = { long = { cmd = long_cmd, ready_pattern = "tick" } },
+  profiles = { long = { cmd = long_cmd, ready_pattern = "NEVER_READY_XYZ" } },
   default_profile = "long",
   auto_insert = false,
   ready_delay_ms = 120,
@@ -166,8 +166,8 @@ end
 local started = (vim.uv or vim.loop).now()
 local ctx_agent = ab.open_current_file()
 ok(ctx_agent ~= nil, "open_current_file returns a buffer")
--- headless 下终端 Buffer 的行内容恒为空（没有 UI 附着），ready_pattern 永远匹配不到，
--- 于是会等到 ready_timeout_ms 才发送——这正好验证了「不靠固定 sleep」的超时兜底路径。
+-- 用一个永不匹配的 pattern，保证各平台都走 ready_timeout_ms 兜底：Linux headless 的
+-- 终端 Buffer 会拿到输出，Windows conpty 下恒为空，靠「恒为空」写测试就不跨平台了。
 vim.wait(3000, function() return captured_at ~= nil end, 20)
 ok(captured_text and captured_text:find("ctx_file.lua", 1, true) ~= nil,
   "open_current_file sends the current file path once the agent is ready")
