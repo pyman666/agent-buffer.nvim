@@ -75,6 +75,7 @@
 |---|---|---|---|---|
 | 定位 | 任意 CLI Agent 即终端 Buffer | Copilot NES + AI CLI 封装 | Claude Code 的 IDE 协议 | Claude Code 窗口 |
 | 支持的 Agent | 任意（内置 5 个） | 内置约 11 个 | 仅 Claude Code | 仅 Claude Code |
+| Agent ↔ Agent 通信 | 内置：任意 Agent 都能通过 Neovim 给另一个 Agent 发消息（不需要 MCP，也没有额外进程） | – | – | – |
 | Neovim ↔ Agent 的连接 | 普通终端 Buffer | 插件托管的终端窗口 | WebSocket MCP（与 VS Code 扩展同一协议） | 插件托管的终端窗口 |
 | diff 审阅 | – | inline/block diff + hunk 导航 | 原生 diff，`:w` 即接受 | – |
 | Buffer/Window/Tab 归属 | Neovim（`:ls`、`:bdelete!`、`:split`、`:tab`） | 插件 | 插件（split + diff 窗口） | 插件（split/float） |

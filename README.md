@@ -81,6 +81,7 @@ plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, us
 |---|---|---|---|---|
 | Scope | any CLI agent as a terminal buffer | Copilot NES + AI CLI wrapper | Claude Code IDE protocol | Claude Code in a window |
 | Agents | any (5 built in) | ~11 built in | Claude Code only | Claude Code only |
+| Agent ↔ Agent messaging | built in: any Agent can message any other through Neovim (no MCP, no extra process) | – | – | – |
 | Neovim ↔ agent link | plain terminal buffer | plugin-managed terminal window | WebSocket MCP (the protocol the VS Code extension uses) | plugin-managed terminal window |
 | Diff review | – | inline/block diff, hunk navigation | native Neovim diff, `:w` accepts | – |
 | Who owns buffers/windows/tabs | Neovim (`:ls`, `:bdelete!`, `:split`, `:tab`) | the plugin | the plugin (split + diff windows) | the plugin (split/float) |
