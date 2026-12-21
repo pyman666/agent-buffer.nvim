@@ -11,3 +11,4 @@ experiments/
 *.md
 !README.md
 !README.zh-CN.md
+!skills/buffer/SKILL.md

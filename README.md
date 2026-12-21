@@ -306,6 +306,28 @@ and can put any `[from ...]` prefix on its message. Treat agents started by this
 From the editor: `:AgentBufferTell claude@5 text` (`:AgentBufferTell!` skips the dialog check) or
 `ab.tell("claude@5", "text", { force = true })`.
 
+### Install the skill (optional)
+
+The repo ships a small Agent skill at `skills/buffer/SKILL.md` (skill name `buffer`). It checks `AGENT_BUFFER_CLI`
+and teaches the Agent the commands above, so you can invoke it by its short name `buffer` (for example `@buffer` or
+`/buffer`, depending on your Agent, or just ask for the `buffer` skill) instead of spelling out the client each
+time. It is not installed automatically: copy `skills/buffer` from the plugin directory into your Agent's skills
+directory if you want it.
+
+```sh
+mkdir -p ~/.agents/skills
+cp -r <plugin-dir>/skills/buffer ~/.agents/skills/
+# Claude Code reads ~/.claude/skills instead:
+mkdir -p ~/.claude/skills
+ln -s ~/.agents/skills/buffer ~/.claude/skills/buffer
+```
+
+With lazy.nvim, `<plugin-dir>` is `~/.local/share/nvim/lazy/agent-buffer.nvim`. On Windows copy `skills\buffer`
+from the plugin directory to `%USERPROFILE%\.agents\skills\buffer` (or `%USERPROFILE%\.claude\skills\buffer` for
+Claude Code). For project-only use, copy it into `.agents/skills/buffer` or `.claude/skills/buffer` in that
+project. Restart the Agent after installing. The directory layout (`<name>/SKILL.md`) is what skill loaders look
+for; the invocation name comes from `name` in the frontmatter.
+
 ## Lua API
 
 ```lua

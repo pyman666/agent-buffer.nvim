@@ -286,6 +286,23 @@ Agent 的消息带 `[from claude@3]` 前缀——这个名字本身就可以直�
 
 编辑器侧：`:AgentBufferTell claude@5 文本`（`:AgentBufferTell!` 跳过弹窗检查）或 `ab.tell("claude@5", "文本", { force = true })`。
 
+### 安装 skill（可选）
+
+仓库里自带一个小 skill：`skills/buffer/SKILL.md`（skill 名 `buffer`）。它会先检查 `AGENT_BUFFER_CLI`，并教 Agent 使用上面的命令，这样你可以直接用短名字 `buffer` 调用它（`@buffer` 或 `/buffer`，取决于你的 Agent；或者直接说用 `buffer` skill），不用每次都自己拼客户端路径。它不会自动安装：需要的话把插件目录下的 `skills/buffer` 复制到 Agent 的 skills 目录。
+
+```sh
+mkdir -p ~/.agents/skills
+cp -r <plugin-dir>/skills/buffer ~/.agents/skills/
+# Claude Code 读取 ~/.claude/skills：
+mkdir -p ~/.claude/skills
+ln -s ~/.agents/skills/buffer ~/.claude/skills/buffer
+```
+
+用 lazy.nvim 时 `<plugin-dir>` 是 `~/.local/share/nvim/lazy/agent-buffer.nvim`。Windows 上把插件目录下的 `skills\buffer`
+复制到 `%USERPROFILE%\.agents\skills\buffer`（Claude Code 用 `%USERPROFILE%\.claude\skills\buffer`）。只想在单个项目里用，
+就复制到该项目的 `.agents/skills/buffer` 或 `.claude/skills/buffer`。安装后重启 Agent。目录结构（`<name>/SKILL.md`）
+是 skill 加载器的约定；调用名来自 frontmatter 里的 `name`。
+
 ## Lua API
 
 ```lua
