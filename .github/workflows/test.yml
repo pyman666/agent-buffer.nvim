@@ -1,0 +1,30 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 插件要求 0.13+（0.12.x 见 pre-0.13 分支）。
+        # v0.13.0 守住最低支持版本，stable 覆盖最新稳定版。
+        neovim: [v0.13.0, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.neovim }}
+      - name: 功能 / 回归 / 生命周期 / 发送 / 冒烟 / 交互 / 滚动
+        run: |
+          nvim --version | head -n 3
+          # tests/pi_smoke.lua 需要真实的 pi CLI，CI 里不跑。
+          for t in features regressions lifecycle send smoke ux normal_scroll; do
+            echo "::group::$t"
+            nvim --headless -u NONE -l "tests/$t.lua"
+            echo "::endgroup::"
+          done
