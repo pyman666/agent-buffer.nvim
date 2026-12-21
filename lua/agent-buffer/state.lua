@@ -1,22 +1,33 @@
 local M = {}
 
--- bufnr -> { job_id, profile, status, exit_code, cwd, started_at }
+-- bufnr -> { job_id, token, profile, status, exit_code, cwd, started_at }
 M.buffers = {}
 
 -- 最近一次聚焦过的 Agent Buffer。发送目标优先用它（「最近在用的」）：started_at
 -- 只能说明「最近启动的」，同时跑两个 Agent 时两者常常不是同一个 Buffer。
 local last_focused
+-- 按 profile 分开记：两个同 profile 会话之间切到别的 Agent 后，按名称发送仍应发给
+-- 该 profile 最近聚焦的那个，而不是最近启动的。
+local last_focused_by_profile = {}
 
 ---记录「最近聚焦的 Agent Buffer」（BufEnter / WinEnter / 开新 Agent 时调用）。
 ---@param bufnr integer
 function M.focus(bufnr)
   last_focused = bufnr
+  local meta = M.buffers[bufnr]
+  if meta and meta.profile then
+    last_focused_by_profile[meta.profile] = bufnr
+  end
 end
 
 ---最近聚焦过的 Agent Buffer（可能已失效或已退出，调用方自行校验）。
+---@param profile? string 给了就只在该 profile 内找
 ---@return integer|nil
-function M.last_focused()
-  return last_focused
+function M.last_focused(profile)
+  if profile == nil then
+    return last_focused
+  end
+  return last_focused_by_profile[profile]
 end
 
 function M.set(bufnr, data)
@@ -35,11 +46,22 @@ end
 ---@param bufnr integer
 function M.clear(bufnr)
   M.del(bufnr)
+  M.forget(bufnr)
+  if vim.api.nvim_buf_is_valid(bufnr) then
+    vim.b[bufnr].agent_buffer = nil
+  end
+end
+
+---从「最近聚焦」记录里摘掉一个 Buffer。
+---@param bufnr integer
+function M.forget(bufnr)
   if last_focused == bufnr then
     last_focused = nil
   end
-  if vim.api.nvim_buf_is_valid(bufnr) then
-    vim.b[bufnr].agent_buffer = nil
+  for profile, focused in pairs(last_focused_by_profile) do
+    if focused == bufnr then
+      last_focused_by_profile[profile] = nil
+    end
   end
 end
 
@@ -48,9 +70,7 @@ function M.prune()
   for bufnr in pairs(M.buffers) do
     if not vim.api.nvim_buf_is_valid(bufnr) then
       M.buffers[bufnr] = nil
-      if last_focused == bufnr then
-        last_focused = nil
-      end
+      M.forget(bufnr)
     end
   end
 end

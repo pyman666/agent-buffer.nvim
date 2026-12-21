@@ -22,6 +22,25 @@
 不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制，
 插件只提供少量面向 Agent 的默认行为、生命周期命令与扩展点。
 
+## ✨ Agent 之间可以直接对话
+
+**一个 Neovim，多个 Agent——开箱就能互相发消息。**
+
+插件启动的每个 Agent 都自带一个极小的内置客户端：Claude Code 可以把活派给隔壁的 pi，审查 Agent 可以
+直接戳写代码的那个 Agent，一个协调者可以把任务分发给一整队 Agent：
+
+```sh
+"$AGENT_BUFFER_CLI" list                                  # claude@3  pi@5  codex@7
+"$AGENT_BUFFER_CLI" tell claude@5 "看一下 src/api.lua，只报告可执行的结论"
+```
+
+**零配置、零额外进程、零 MCP、零插件。** Neovim 本身就是 RPC 枢纽，插件直接借道：Agent 敲一条命令，
+消息就落进另一个 Agent 的终端，效果等同于你亲手打字。多行消息走一次 bracketed paste，回车顺带帮你按；
+回复自动带 `[from claude@3]` 前缀，这个名字本身就能直接当 target 回信。它依然只是个终端 Buffer——
+只不过这个终端 Buffer 现在能跟编辑器里的每一个 Agent 对话。
+
+完整用法和少量限制见下方 [与其他 Agent 通信](#与其他-agent-通信)。
+
 ## 演示视频
 
 同一段演示，两个平台任选：[YouTube](https://www.youtube.com/watch?v=jbRW2yf5rEk) ·
@@ -193,6 +212,7 @@ Lua pattern 在打开 Buffer 时就校验：写错的 `dialog_pattern` / `ready_
 | `:AgentBuffer [profile]` | 跳转到该 profile 最近使用且仍存活的 Buffer；没有则新建。支持 `:vertical`/`:tab` 等 modifier |
 | `:AgentBufferNew [profile]` | 总是新建一个 Agent Buffer |
 | `:AgentBufferSend[!] [text]` | 把 `text` 发给目标 Agent；带 range（`:'<,'>AgentBufferSend`）则发送所选行；`!` 额外按一次回车 |
+| `:AgentBufferTell[!] <target> <text>` | 给另一个 Agent 投递消息（`claude`、`bufnr:3`、`claude@3` 或 `#3`），末尾回车提交；`!` 即使目标在弹窗中也投递 |
 | `:AgentBufferRestart` | 重启当前 Buffer 的 profile：先停掉旧进程，再新建 Buffer（旧 Buffer 保留可回看） |
 | `:AgentBufferKill` | 终止当前 Buffer 的进程 |
 
@@ -202,6 +222,50 @@ Agent Buffer；在普通 Buffer 中调用时发给**最近聚焦**的那个运�
 
 `<C-\><C-n>` 离开 Terminal Mode（原生行为）。隐藏/关闭 Window **不会**停止进程（`bufhidden=hide`）。
 删除一个**运行中**的 Agent Buffer，Neovim 会报 E89 提示将终止进程，需显式 `:bdelete!` 才会真正终止。
+
+## 与其他 Agent 通信
+
+本插件启动的 Agent 之间可以互相发消息。Neovim 就是中转站：它本身就是 RPC server，每个 Agent 进程启动时
+都会拿到几个指回它的环境变量，不需要额外安装任何东西。
+
+在 Agent 的终端里：
+
+```sh
+"$AGENT_BUFFER_CLI" list                         # 谁在这里：claude@3、pi@5……
+"$AGENT_BUFFER_CLI" whoami                       # 自己的目标名
+"$AGENT_BUFFER_CLI" tell claude@5 "看一下 src/api.lua，只报告可执行的结论"
+"$AGENT_BUFFER_CLI" tell bufnr:5 --stdin <<'EOF' # 长消息从 stdin 读
+...
+EOF
+```
+
+客户端是 `$AGENT_BUFFER_CLI`（随插件分发：Windows 下是 `bin/agent-buffer.cmd`，cmd/PowerShell 里用
+`%AGENT_BUFFER_CLI%`；其余平台是 `bin/agent-buffer`）。它**不在 `PATH` 上**，要通过这个变量调用，因此也不依赖
+`PATH`。消息按普通终端输入投递：多行走 bracketed paste，末尾默认补回车，接收方会当作一次提问。来自其他
+Agent 的消息带 `[from claude@3]` 前缀——这个名字本身就可以直接作为回复的 target。消息正文里的 ESC 等控制
+字符会被剥掉。选项：`--stdin`、`--force`、`--no-submit`、`--help` / `-h`；`--` 用来结束选项解析，消息里出现
+独立的选项词（`--help`、`--force` 等）时把它写在 target 之后。
+
+以下情况拒绝投递：目标没在运行、目标就是发送方自己、消息为空、目标正显示弹窗或菜单——按 profile 的
+`dialog_hint` / `dialog_pattern` 判断，目标就是当前 Buffer 且处于 Terminal Mode 时还会用 `input_marker`。
+`--force` 可跳过这项检查。`input_marker` 需要目标的实时光标，目标不是当前聚焦的 Terminal Buffer 时会跳过；
+只配了 `input_marker` 的 profile（内置 `opencode`、`copilot`）因此只有在你正看着它时才受保护。
+有三件事**识别不出来**：目标正在生成回复；目标输入框里已有没写完的草稿（消息会照常粘贴并提交，在意草稿
+就先清空）；目标刚启动、还没开始接受输入。客户端等 Neovim 没有超时：Neovim 卡在需要人回答的提示里时，
+命令（以及调用它的 Agent）会一直等到 Neovim 空闲。
+
+| Agent 进程内的环境变量 | 含义 |
+|---|---|
+| `AGENT_BUFFER_ADDR` | Neovim 的 RPC 地址（与 `$NVIM` 相同） |
+| `AGENT_BUFFER_TOKEN` | 本次运行的身份，`whoami` 与消息来源前缀用它 |
+| `AGENT_BUFFER_CLI` | 客户端脚本路径 |
+| `AGENT_BUFFER_NVIM` | Neovim 可执行文件，客户端因此不依赖 `PATH` 上的 `nvim` |
+
+`AGENT_BUFFER_ADDR` 给 Agent 及其子进程的是与 `$NVIM` 相同的 RPC 访问权；`AGENT_BUFFER_TOKEN` 只是身份
+标签，不是密钥：Agent 里跑的任何东西都能调用客户端，也能在消息里伪造任意 `[from ...]` 前缀。请把本插件
+启动的 Agent 当作可信的本地进程。
+
+编辑器侧：`:AgentBufferTell claude@5 文本`（`:AgentBufferTell!` 跳过弹窗检查）或 `ab.tell("claude@5", "文本", { force = true })`。
 
 ## Lua API
 
@@ -216,6 +280,7 @@ ab.send(text, { bufnr, submit })   -- 发送文本（多行自动用 bracketed p
 ab.send_line({ submit, profile })  -- 发送当前行到目标 Agent Buffer
 ab.send_visual({ submit, profile })-- 发送 Visual 选区到目标 Agent Buffer
 ab.send_command("text", opts)      -- :AgentBufferSend 的底层实现
+ab.tell(target, text, { submit, force }) -- 给另一个 Agent 发消息（profile、"bufnr:N" 或 "claude@3"）
 ab.open_current_file()             -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
 ab.scroll("up", { silent })        -- 把滚轮事件转发给 Agent（滚动其自身历史）
 ab.send_esc()                      -- 把裸 Esc 发给 Agent（关闭其弹窗）
@@ -366,6 +431,7 @@ nvim --headless -u NONE -l tests/ux.lua            # close_on_exit / open_curren
 nvim --headless -u NONE -l tests/normal_scroll.lua # 滚轮与 j/k 转发
 nvim --headless -u NONE -l tests/features.lua      # send!submit / :AgentBufferSend / list() / health
 nvim --headless -u NONE -l tests/regressions.lua   # 弹窗 pattern 降级 / 发送目标 / chansend 失败
+nvim --headless -u NONE -l tests/tell.lua          # Agent 间通信 / RPC 入口 / 客户端脚本
 nvim --headless -u NONE -l tests/pi_smoke.lua      # 真实 pi 启动+输出
 ```
 

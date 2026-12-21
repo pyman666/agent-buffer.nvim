@@ -1,4 +1,6 @@
 local config = require("agent-buffer.config")
+local message = require("agent-buffer.message")
+local screen = require("agent-buffer.screen")
 local state = require("agent-buffer.state")
 
 local M = {}
@@ -278,10 +280,14 @@ local function start_job_in_buffer(bufnr, profile_name, cwd_override)
   end
   local cmd = vim.deepcopy(profile.cmd)
   cmd[1] = exe
+  -- 每次启动一个唯一 token：Agent 用它自称（消息来源）并识别「发给自己」。
+  local token = ("%d-%d"):format(bufnr, vim.uv and vim.uv.hrtime() or (os.time() * 1000))
+  -- 与 profile.env 合并：插件注入的是 RPC 地址和客户端路径，让 Agent 能找回来话。
+  local env = vim.tbl_extend("force", {}, profile.env or {}, message.env(token))
   local ok, job_id = pcall(vim.fn.jobstart, cmd, {
     term = true,
     cwd = cwd,
-    env = profile.env,
+    env = next(env) and env or nil,
     clear_env = profile.clear_env,
     on_exit = function(_, code, _)
       on_job_exit(bufnr, profile_name, code)
@@ -296,6 +302,7 @@ local function start_job_in_buffer(bufnr, profile_name, cwd_override)
   local meta = {
     profile = profile_name,
     job_id = job_id,
+    token = token,
     status = "running",
     exit_code = nil,
     cwd = cwd,
@@ -415,57 +422,11 @@ local function valid_patterns(patterns, profile_name, field)
   return #out > 0 and out or nil
 end
 
-local function cursor_in_input_box(markers)
-  local win = vim.api.nvim_get_current_win()
-  local cur = vim.api.nvim_win_get_cursor(win)
-  local line = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), cur[1] - 1, cur[1], false)[1] or ""
-  local left = line:sub(1, cur[2])
-  for _, m in ipairs(markers) do
-    if left:find(m, 1, true) then
-      return true
-    end
-  end
-  return false
-end
-
 local function visible_lines()
   local win = vim.api.nvim_get_current_win()
   local top = vim.fn.line("w0", win)
   local bottom = vim.fn.line("w$", win)
   return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), top - 1, bottom, false)
-end
-
-local function screen_matches(patterns)
-  local text = "\n" .. table.concat(visible_lines(), "\n") .. "\n"
-  for _, p in ipairs(patterns) do
-    if text:find(p) then
-      return true
-    end
-  end
-  return false
-end
-
--- 只看窗口可见区域最后 5 行非空行（pi 弹窗下还压着 3 行 footer）：弹窗的按键提示在底部，
--- 避免匹配到历史对话里的同样文字。
--- 窄窗口下提示可能被折行，故拼接后压缩空白再匹配。
-local function bottom_has_hint(hints)
-  local lines = visible_lines()
-  local tail = {}
-  for i = #lines, 1, -1 do
-    if lines[i]:find("%S") then
-      table.insert(tail, 1, lines[i])
-      if #tail >= 5 then
-        break
-      end
-    end
-  end
-  local text = table.concat(tail, " "):gsub("%s+", " "):lower()
-  for _, h in ipairs(hints) do
-    if text:find(h:lower(), 1, true) then
-      return true
-    end
-  end
-  return false
 end
 
 -- Terminal Mode 的 buffer-local <Esc>：默认一键回 Normal（herdr 风格）。profile 配了以下任一判据时
@@ -519,9 +480,9 @@ local function wire_term_esc(bufnr, profile_name)
   local rhs = "<C-\\><C-n>"
   if smart then
     rhs = function()
-      local in_dialog = (hints and bottom_has_hint(hints))
-        or (patterns and screen_matches(patterns))
-        or (markers and not cursor_in_input_box(markers))
+      local in_dialog = (hints and screen.has_hint(visible_lines(), hints))
+        or (patterns and screen.matches(visible_lines(), patterns))
+        or (markers and not screen.cursor_in_input_box(vim.api.nvim_get_current_win(), markers))
       if in_dialog then
         M.send_esc(bufnr)
       else
@@ -885,6 +846,19 @@ function M.scroll(dir, opts)
   return chansend(meta.job_id, data, { silent = opts.silent })
 end
 
+---向另一个 Agent Buffer 投递消息（target 为 profile 名、"profile@N"、"bufnr:N" 或 "#N"）。
+---目标正在弹窗时默认拒绝（别把字打进不接受输入的界面），`force = true` 覆盖。
+---@param target string
+---@param text string
+---@param opts? { submit?: boolean, force?: boolean }
+---@return boolean ok
+---@return string|nil err
+---@return string|nil to 目标名（成功时）
+function M.tell(target, text, opts)
+  opts = opts or {}
+  return message.tell(target, text, { submit = opts.submit, force = opts.force })
+end
+
 ---把一个裸 Esc 发给 Agent（关闭其弹窗/菜单；不退出 Terminal Mode）。
 ---@param bufnr? integer 缺省为当前 Buffer
 ---@return boolean
@@ -920,8 +894,8 @@ local function target_agent_bufnr(opts)
     return nil
   end
   if opts.profile then
-    local focused = state.last_focused()
-    if running(focused) and state.get(focused).profile == opts.profile then
+    local focused = state.last_focused(opts.profile)
+    if running(focused) then
       return focused
     end
     return state.find_latest_alive(opts.profile)
@@ -1032,8 +1006,7 @@ end
 ---@param bufnr integer
 ---@return string
 local function screen_tail(bufnr)
-  local total = vim.api.nvim_buf_line_count(bufnr)
-  return table.concat(vim.api.nvim_buf_get_lines(bufnr, math.max(0, total - 60), total, false), "\n")
+  return table.concat(screen.tail(bufnr), "\n")
 end
 
 ---等待发送的 timer：bufnr -> timer id（同一 Buffer 只保留一个，避免重复发路径）。

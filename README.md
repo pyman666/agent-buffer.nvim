@@ -23,6 +23,27 @@ Not tied to any specific Agent, no chat UI, no Agent manager. Buffers, windows, 
 Neovim's native mechanisms. The plugin only adds a handful of Agent-oriented defaults, lifecycle
 commands, and extension points.
 
+## ✨ Agents that talk to each other
+
+**One Neovim, many Agents — and they can message each other out of the box.**
+
+Every Agent started by this plugin ships with a tiny built-in client, so a Claude Code pane can hand work to a
+pi pane, a review Agent can ping the one that wrote the code, or a coordinator can fan out to a whole fleet:
+
+```sh
+"$AGENT_BUFFER_CLI" list                                  # claude@3  pi@5  codex@7
+"$AGENT_BUFFER_CLI" tell claude@5 "review src/api.lua — report only actionable findings"
+```
+
+**Zero setup, zero extra processes, zero MCP, zero config.** Neovim is already an RPC hub, so the plugin
+piggybacks on it: the Agent runs one command and the message lands in the other Agent's terminal as if you
+typed it. Multi-line messages go in as a single bracketed paste, with Enter pressed for you. Replies carry a
+`[from claude@3]` prefix, which is a valid target all by itself — the other Agent can answer back with one
+command. It is still just a terminal buffer; that terminal buffer can now talk to every other Agent in your
+editor.
+
+Jump to [Talking to another Agent](#talking-to-another-agent) for the full details and the few limits.
+
 ## Demo
 
 The same walkthrough on both hosts: [YouTube](https://www.youtube.com/watch?v=jbRW2yf5rEk) ·
@@ -200,6 +221,7 @@ Set `map_esc = false` to restore native behavior (leave with `<C-\><C-n>` or `<P
 | `:AgentBuffer [profile]` | Jump to the most recent live buffer for that profile; create one if none. Supports `:vertical`/`:tab` modifiers |
 | `:AgentBufferNew [profile]` | Always create a new Agent buffer |
 | `:AgentBufferSend[!] [text]` | Send `text` to the target Agent; with a range (`:'<,'>AgentBufferSend`) send those lines; `!` also presses Enter |
+| `:AgentBufferTell[!] <target> <text>` | Send a message to another Agent buffer (`claude`, `bufnr:3`, `claude@3` or `#3`); submits with Enter; `!` sends even into a dialog |
 | `:AgentBufferRestart` | Restart the current buffer's profile: stops the old process, opens a new buffer (the old one is kept) |
 | `:AgentBufferKill` | Terminate the current buffer's process |
 
@@ -212,6 +234,56 @@ broken profile never leaves you with nothing running.
 `<C-\><C-n>` leaves Terminal Mode (native). Hiding/closing a window **does not** stop the process
 (`bufhidden=hide`). Deleting a **running** Agent buffer makes Neovim raise E89; an explicit `:bdelete!`
 actually terminates it.
+
+## Talking to another Agent
+
+Agents started by this plugin can message each other. Neovim is the hub: it already runs an RPC server, and
+each Agent process is started with a few environment variables pointing back at it. Nothing extra is installed.
+
+From inside an Agent's terminal:
+
+```sh
+"$AGENT_BUFFER_CLI" list                         # who is here: claude@3, pi@5, ...
+"$AGENT_BUFFER_CLI" whoami                       # your own target name
+"$AGENT_BUFFER_CLI" tell claude@5 "review src/api.lua and report only actionable findings"
+"$AGENT_BUFFER_CLI" tell bufnr:5 --stdin <<'EOF' # long message from stdin
+...
+EOF
+```
+
+The client is `$AGENT_BUFFER_CLI` (shipped as `bin/agent-buffer`, or `bin/agent-buffer.cmd` on Windows; in
+cmd/PowerShell use `%AGENT_BUFFER_CLI%`). It is not added to `PATH`, so invoke it through that variable; it
+works even when nothing is on `PATH`. Messages arrive as ordinary terminal input: multi-line text goes in as
+one bracketed paste and Enter is pressed after it, so the receiving Agent treats the message as a prompt. A
+message sent by another Agent is prefixed with `[from claude@3]` — that name is itself a valid target for the
+reply. Control characters such as ESC are stripped from the message text. Options: `--stdin`, `--force`,
+`--no-submit`, `--help` / `-h`; `--` ends option parsing, so put it after the target whenever the message
+contains a standalone option-like word (`--help`, `--force`, ...).
+
+Delivery is refused when the target is not running, when it is the sender itself, when the message is empty,
+and when the target is showing a dialog or menu — judged by the profile's `dialog_hint` / `dialog_pattern`
+and, when the target is the current buffer in Terminal Mode, `input_marker`. `--force` overrides that check.
+`input_marker` needs the target's live cursor, so it is skipped while the target is not the focused Terminal
+Buffer; profiles that only set `input_marker` (built-in `opencode` and `copilot`) are therefore only guarded
+while you are looking at that Agent. Three things are **not** detected: an Agent that is busy generating a
+reply, an unfinished draft already sitting in the target's input box (the message is pasted and submitted as
+it stands, so clear the box first if you care about the draft), and an Agent that has just started and is not
+accepting input yet. The client waits for Neovim without a timeout, so if Neovim is blocked in a prompt the
+command (and the Agent that ran it) waits until Neovim is free.
+
+| Env var (inside an Agent) | Meaning |
+|---|---|
+| `AGENT_BUFFER_ADDR` | Neovim RPC address (`$NVIM`-compatible) |
+| `AGENT_BUFFER_TOKEN` | this run's identity, used by `whoami` and for the sender prefix |
+| `AGENT_BUFFER_CLI` | path to the `agent-buffer` client |
+| `AGENT_BUFFER_NVIM` | the Neovim binary, so the client runs without `nvim` on `PATH` |
+
+`AGENT_BUFFER_ADDR` grants the same RPC access as `$NVIM` to the Agent and everything it runs, and
+`AGENT_BUFFER_TOKEN` is an identity label, not a secret: anything running inside an Agent can call the client
+and can put any `[from ...]` prefix on its message. Treat agents started by this plugin as trusted processes.
+
+From the editor: `:AgentBufferTell claude@5 text` (`:AgentBufferTell!` skips the dialog check) or
+`ab.tell("claude@5", "text", { force = true })`.
 
 ## Lua API
 
@@ -226,6 +298,7 @@ ab.send(text, { bufnr, submit })  -- send text (multi-line uses bracketed paste)
 ab.send_line({ submit, profile })   -- send the current line to the target Agent buffer
 ab.send_visual({ submit, profile }) -- send the Visual selection to the target Agent buffer
 ab.send_command("text", opts)     -- backing implementation of :AgentBufferSend
+ab.tell(target, text, { submit, force }) -- message another agent (profile, "bufnr:N" or "claude@3")
 ab.open_current_file()            -- open an Agent in a vertical split and send the current file path as context
 ab.scroll("up", { silent })       -- forward a mouse-wheel event to the Agent (scroll its own history)
 ab.send_esc()                     -- send a literal Esc to the Agent (close its dialog)
@@ -386,6 +459,7 @@ nvim --headless -u NONE -l tests/ux.lua            # close_on_exit, open_current
 nvim --headless -u NONE -l tests/normal_scroll.lua # wheel/j-k forwarding
 nvim --headless -u NONE -l tests/features.lua      # send!submit, :AgentBufferSend, list(), health paths
 nvim --headless -u NONE -l tests/regressions.lua   # dialog-pattern fallback, send target, chansend failures
+nvim --headless -u NONE -l tests/tell.lua          # agent-to-agent messaging, RPC entry, client script
 nvim --headless -u NONE -l tests/pi_smoke.lua      # real pi start + output
 ```
 

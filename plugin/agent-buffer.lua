@@ -50,6 +50,48 @@ end, {
   desc = "Send text (or the given line range) to the target agent; ! also submits with Enter",
 })
 
+---补全 tell 的 target（profile 名与存活 Agent 的 label）；消息参数是自由文本，不补全。
+local function tell_complete(arglead, cmdline)
+  local args = cmdline:match("^%s*%S+%s*(.*)$") or ""
+  local prior = args:sub(1, #args - #arglead)
+  if prior:find("%S") then
+    return {}
+  end
+  local out = profile_complete(arglead)
+  local ok, message = pcall(require, "agent-buffer.message")
+  if ok then
+    local seen = {}
+    for _, name in ipairs(out) do
+      seen[name] = true
+    end
+    for _, agent in ipairs(message.list()) do
+      if agent.name:sub(1, #arglead) == arglead and not seen[agent.name] then
+        seen[agent.name] = true
+        out[#out + 1] = agent.name
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+vim.api.nvim_create_user_command("AgentBufferTell", function(opts)
+  local target, text = opts.args:match("^(%S+)%s+(.*)$")
+  if not target then
+    vim.notify("agent-buffer: usage: :AgentBufferTell <profile|profile@N|bufnr:N> <text>", vim.log.levels.WARN)
+    return
+  end
+  local ok, err = require("agent-buffer").tell(target, text, { force = opts.bang == true })
+  if not ok then
+    vim.notify("agent-buffer: " .. tostring(err), vim.log.levels.WARN)
+  end
+end, {
+  nargs = "+",
+  bang = true,
+  complete = tell_complete,
+  desc = "Send text to another agent buffer (submits with Enter); ! also sends into a dialog",
+})
+
 vim.api.nvim_create_user_command("AgentBufferRestart", function(opts)
   require("agent-buffer").restart({ smods = opts.smods })
 end, {

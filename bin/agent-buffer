@@ -1,0 +1,5 @@
+#!/bin/sh
+# agent-buffer 客户端入口：转发给同目录的 agent-buffer.lua，用 nvim -l 运行（零外部依赖）。
+# AGENT_BUFFER_NVIM 由插件在启动 Agent 时注入（= Neovim 自身的可执行文件）。
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "${AGENT_BUFFER_NVIM:-nvim}" -u NONE -l "$dir/agent-buffer.lua" "$@"

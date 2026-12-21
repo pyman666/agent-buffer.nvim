@@ -19,11 +19,11 @@ jobs:
         with:
           neovim: true
           version: ${{ matrix.neovim }}
-      - name: 功能 / 回归 / 生命周期 / 发送 / 冒烟 / 交互 / 滚动
+      - name: 功能 / 回归 / 生命周期 / 发送 / 冒烟 / 交互 / 滚动 / 通信
         run: |
           nvim --version | head -n 3
           # tests/pi_smoke.lua 需要真实的 pi CLI，CI 里不跑。
-          for t in features regressions lifecycle send smoke ux normal_scroll; do
+          for t in features regressions lifecycle send smoke ux normal_scroll tell; do
             echo "::group::$t"
             nvim --headless -u NONE -l "tests/$t.lua"
             echo "::endgroup::"
