@@ -1,3 +1,13 @@
+# helptags 构建产物
+doc/tags
+tags
+
+# 临时 / 测试产物
+lt*.vim
+
+# 开发期探针脚本
+experiments/
+
 *.md
 !README.md
 !README.zh-CN.md
