@@ -3,7 +3,7 @@
 [English](./README.md)
 
 <div align="center">
-  <img src="https://github.com/user-attachments/assets/c1201466-dc8e-4e8b-af07-da6559c5eb35" alt="agent-buffer.nvim 效果图" width="800" />
+  <img src="https://github.com/user-attachments/assets/aaabe341-4bc2-4f3a-b12e-5a90cdbe5a88" alt="agent-buffer.nvim 效果图" width="800" />
   <br />
 </div>
 
@@ -75,13 +75,11 @@
 |---|---|---|---|---|
 | 定位 | 任意 CLI Agent 即终端 Buffer，并内置 Agent ↔ Agent 通信 | Copilot NES + AI CLI 封装 | Claude Code 的 IDE 协议 | Claude Code 窗口 |
 | 支持的 Agent | 任意 | 内置约 11 个 | 仅 Claude Code | 仅 Claude Code |
+| 依赖 | 零 | copilot LSP；可选 snacks.nvim、tmux/zellij、lsof | snacks.nvim（可选，增强终端） | plenary.nvim |
 | Agent ↔ Agent 通信 | 内置：任意 Agent 都能通过 Neovim 给另一个 Agent 发消息（不需要 MCP，也没有额外进程） | – | – | – |
 | Neovim ↔ Agent 的连接 | 普通终端 Buffer | 插件托管的终端窗口 | WebSocket MCP（与 VS Code 扩展同一协议） | 插件托管的终端窗口 |
-| diff 审阅 | – | inline/block diff + hunk 导航 | 原生 diff，`:w` 即接受 | – |
 | Buffer/Window/Tab 归属 | Neovim（`:ls`、`:bdelete!`、`:split`、`:tab`） | 插件 | 插件（split + diff 窗口） | 插件（split/float） |
 | 键位 | 无全局 keymap；`<Plug>` + 少量 buffer-local 默认 | README 给推荐键位 | diff 不设键位，README 给片段 | 内置开关与窗口键位 |
-| 会话恢复 | 通过 `profiles` 传 CLI 自身参数 | tmux/zellij 后端 | `--resume` / `--continue` | `--continue` 参数 |
-| 依赖 | 零 | copilot LSP；可选 snacks.nvim、tmux/zellij、lsof | snacks.nvim（可选，增强终端） | plenary.nvim |
 | Windows | 一等公民（`.cmd`、E903） | 文档未涉及 | 仅 WSL | 文档未涉及 |
 | Neovim | 0.13+ | 0.11.2+ | 0.8+ | 0.7+ |
 

@@ -3,7 +3,7 @@
 [中文说明](./README.zh-CN.md)
 
 <div align="center">
-  <img src="https://github.com/user-attachments/assets/c1201466-dc8e-4e8b-af07-da6559c5eb35" alt="agent-buffer.nvim preview" width="800" />
+  <img src="https://github.com/user-attachments/assets/aaabe341-4bc2-4f3a-b12e-5a90cdbe5a88" alt="agent-buffer.nvim preview" width="800" />
   <br />
 </div>
 
@@ -81,13 +81,11 @@ plugins below are worse: if you want diffs, prompts or Next Edit Suggestions, us
 |---|---|---|---|---|
 | Scope | any CLI agent as a terminal buffer, with built-in Agent ↔ Agent messaging | Copilot NES + AI CLI wrapper | Claude Code IDE protocol | Claude Code in a window |
 | Agents | any | ~11 built in | Claude Code only | Claude Code only |
+| Dependencies | none | copilot LSP; optional snacks.nvim, tmux/zellij, lsof | snacks.nvim (optional, enhanced terminal) | plenary.nvim |
 | Agent ↔ Agent messaging | built in: any Agent can message any other through Neovim (no MCP, no extra process) | – | – | – |
 | Neovim ↔ agent link | plain terminal buffer | plugin-managed terminal window | WebSocket MCP (the protocol the VS Code extension uses) | plugin-managed terminal window |
-| Diff review | – | inline/block diff, hunk navigation | native Neovim diff, `:w` accepts | – |
 | Who owns buffers/windows/tabs | Neovim (`:ls`, `:bdelete!`, `:split`, `:tab`) | the plugin | the plugin (split + diff windows) | the plugin (split/float) |
 | Keymaps | no global keymaps; `<Plug>` + buffer-local defaults | recommended set in README | none for diffs, snippet in README | toggle/window keys built in |
-| Session resume | the CLI's own flag via `profiles` | tmux/zellij backend | `--resume` / `--continue` | `--continue` argument |
-| Dependencies | none | copilot LSP; optional snacks.nvim, tmux/zellij, lsof | snacks.nvim (optional, enhanced terminal) | plenary.nvim |
 | Windows | first-class (`.cmd`, E903) | not covered in its docs | WSL only | not covered in its docs |
 | Neovim | 0.13+ | 0.11.2+ | 0.8+ | 0.7+ |
 
