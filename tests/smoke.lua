@@ -1,5 +1,5 @@
 -- 基础测试（headless）：启动、退出、文件刷新。
---   1. :AgentBuffer 启动默认 profile，vim.b.agent_buffer.status == "running"
+--   1. open() 启动 profile，vim.b.agent_buffer.status == "running"
 --   2. 隐藏/关闭显示该 Buffer 的窗口后，jobwait == -1（进程仍在运行）
 --   3. 进程退出后 Buffer 仍然有效，且 exit_code 已设置
 --   4. 磁盘上被外部修改的未修改 Buffer 由 0.13 原生 autoread 自动刷新；已修改 Buffer 不被覆盖
@@ -56,6 +56,9 @@ else
 end
 -- 短进程，快速退出（覆盖退出语义）
 local short_cmd = is_win and { "cmd.exe", "/c", "echo done" } or { "sh", "-c", "echo done" }
+-- 中速进程：活过「隐藏窗口」那一步，又能在几秒内退出。
+-- 用 echo done 之类秒退的命令做存活断言是竞态：进程可能先于断言退出。
+local mid_cmd = is_win and { "cmd.exe", "/c", "ping -n 3 127.0.0.1 >nul" } or { "sh", "-c", "sleep 1.5" }
 -- 长进程（覆盖窗口隐藏后仍存活）
 local long_cmd = is_win and { "cmd.exe", "/c", "for /l %i in (1,1,30) do @echo tick & ping -n 2 127.0.0.1 >nul" }
   or { "sh", "-c", "for i in $(seq 1 30); do echo tick; sleep 0.4; done" }
@@ -64,6 +67,7 @@ local ab = require("agent-buffer")
 ab.setup({
   profiles = {
     default = { cmd = short_cmd },
+    medium = { cmd = mid_cmd },
     writer = { cmd = write_cmd },
     long = { cmd = long_cmd },
   },
@@ -71,18 +75,19 @@ ab.setup({
   auto_insert = false,
 })
 
--- 1) 启动默认 profile，状态 running
-local buf = ab.open()
+-- 1) 启动 profile，状态 running
+-- 用中速进程：echo done 这类秒退命令做「隐藏后仍存活」的断言是竞态的。
+local buf = ab.open("medium")
 ok(buf ~= nil, "open() returns a bufnr")
 ok(vim.b[buf].agent_buffer and vim.b[buf].agent_buffer.status == "running",
   "vim.b.agent_buffer.status == 'running' after open")
 local job_id = vim.b[buf].agent_buffer.job_id
 ok(job_id and job_id > 0, "job_id is set and > 0")
 local bufname = vim.api.nvim_buf_get_name(buf)
-ok(vim.fn.fnamemodify(bufname, ":t") == "default", "buffer name tail is the profile name (got '" .. bufname .. "')")
-local second = ab.new("default")
+ok(vim.fn.fnamemodify(bufname, ":t") == "medium", "buffer name tail is the profile name (got '" .. bufname .. "')")
+local second = ab.new("medium")
 local second_name = vim.api.nvim_buf_get_name(second)
-ok(vim.fn.fnamemodify(second_name, ":t") == "default-2", "second buffer of same profile gets -2 suffix (got '" .. second_name .. "')")
+ok(vim.fn.fnamemodify(second_name, ":t") == "medium-2", "second buffer of same profile gets -2 suffix (got '" .. second_name .. "')")
 
 -- 2) 隐藏显示该 Buffer 的窗口后，进程仍存活
 vim.cmd("enew") -- 切到新 buffer，agent buffer 因 bufhidden=hide 被隐藏

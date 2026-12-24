@@ -25,11 +25,12 @@ local long_cmd = is_win and { "cmd.exe", "/c", "for /l %i in (1,1,60) do @echo t
 
 -- 启动即写文件退出：用来验证注入的环境变量，以及「目标已退出」的拒绝。
 local env_file = vim.fn.tempname()
-local env_lua = ("lua vim.fn.writefile({ vim.env.AGENT_BUFFER_ADDR or 'nil', vim.env.AGENT_BUFFER_TOKEN or 'nil', vim.env.AGENT_BUFFER_CLI or 'nil' }, [[%s]])"):format(env_file)
+local env_lua = ("lua vim.fn.writefile({ vim.env.AGENT_BUFFER_ADDR or 'nil', vim.env.AGENT_BUFFER_TOKEN or 'nil', vim.env.AGENT_BUFFER_CLI or 'nil', vim.env.AGENT_BUFFER_PARENT or 'nil' }, [[%s]])"):format(env_file)
 
 local ab = require("agent-buffer")
 local message = require("agent-buffer.message")
 local screen = require("agent-buffer.screen")
+local state = require("agent-buffer.state")
 
 ab.setup({
   profiles = {
@@ -193,7 +194,7 @@ vim.fn.chanclose(chan)
 local cli = repo_root .. "/bin/agent-buffer.lua"
 -- 客户端要连回本进程，所以等待期间必须处理 RPC 请求：vim.system():wait() / vim.fn.system
 -- 都不行（会死锁），只有 vim.wait 会处理。输出用 buffered 回调在退出时一次取回。
-local function run_cli(args, prefix)
+local function run_cli(args, prefix, stdin, cwd)
   local saved_addr, saved_token = vim.env.AGENT_BUFFER_ADDR, vim.env.AGENT_BUFFER_TOKEN
   vim.env.AGENT_BUFFER_ADDR = addr
   vim.env.AGENT_BUFFER_TOKEN = token_b
@@ -201,7 +202,8 @@ local function run_cli(args, prefix)
   vim.list_extend(argv, prefix or { vim.v.progpath, "-u", "NONE", "-l", cli })
   vim.list_extend(argv, args)
   local code, stdout, stderr
-  vim.fn.jobstart(argv, {
+  local opts = {
+    cwd = cwd,
     stdout_buffered = true,
     stderr_buffered = true,
     on_stdout = function(_, data)
@@ -213,7 +215,15 @@ local function run_cli(args, prefix)
     on_exit = function(_, c)
       code = c
     end,
-  })
+  }
+  if stdin then
+    opts.stdin = "pipe"
+  end
+  local job = vim.fn.jobstart(argv, opts)
+  if stdin then
+    vim.fn.chansend(job, stdin)
+    vim.fn.chanclose(job, "stdin")
+  end
   vim.wait(30000, function()
     return code ~= nil
   end, 20)
@@ -270,6 +280,245 @@ else
   local cmd_out = run_cli({ "whoami" }, { "cmd.exe", "/c", repo_root .. "/bin/agent-buffer.cmd" })
   ok(cmd_out.code == 0 and vim.trim(cmd_out.output) == "long@" .. b, "cmd shim forwards to the lua client")
 end
+
+-- 9) read / key：agent 侧的只读与按键入口 ------------------------------------
+chan = vim.fn.sockconnect("pipe", addr, { rpc = true })
+local read_res = rpc({ method = "read", target = "#" .. a, lines = 5 })
+ok(read_res.ok and type(read_res.text) == "string", "rpc read returns the target's tail text")
+ok(read_res.status == "running" and read_res.exit_code == nil, "rpc read reports the target is still running")
+ok(rpc({ method = "read", target = "nosuch" }).ok == false, "rpc read refuses an unknown target")
+
+-- read 先跳过终端底部的空白填充，再取 --lines（否则高窗口下只会返回空串）
+local padded = vim.api.nvim_create_buf(false, true)
+local padded_lines = { "out1", "out2", "out3" }
+for _ = 1, 20 do
+  padded_lines[#padded_lines + 1] = ""
+end
+vim.api.nvim_buf_set_lines(padded, 0, -1, false, padded_lines)
+state.set(padded, { profile = "fake", status = "exited" })
+ok(ab.read(padded, { lines = 10 }) == "out1\nout2\nout3",
+  "read skips the blank screen padding before taking --lines")
+state.del(padded)
+vim.api.nvim_buf_delete(padded, { force = true })
+
+-- 已退出的 Agent 仍然可以读最后输出（脚本在 Agent 退出后要拿结果）
+local read_exited = rpc({ method = "read", target = "#" .. envp })
+ok(read_exited.ok and read_exited.status == "exited" and read_exited.exit_code == 0,
+  "rpc read works after the target exited and reports the exit code")
+ok(rpc({ method = "read", target = "envp@" .. envp }).ok, "rpc read accepts the profile@N form for an exited agent")
+
+local key_res = rpc({ method = "key", target = "#" .. a, key = "esc" })
+ok(key_res.ok and key_res.to == "long@" .. a, "rpc key sends a logical key")
+local bad_key = rpc({ method = "key", target = "#" .. a, key = "nope" })
+ok(not bad_key.ok and bad_key.err:find("unknown key"), "rpc key refuses an unknown key name")
+local key_exited = rpc({ method = "key", target = "#" .. envp, key = "esc" })
+ok(not key_exited.ok, "rpc key refuses an exited agent")
+
+-- 10) broadcast：排除自己，逐目标返回结果 -----------------------------------
+sent = {}
+ab.send = function(text, opts)
+  sent[#sent + 1] = { text = text, opts = opts }
+  return true
+end
+local cast = rpc({ method = "broadcast", text = "all-hands", token = token_b })
+ab.send = original_send
+local cast_names = {}
+for _, r in ipairs(cast.results or {}) do
+  cast_names[r.name] = r.ok
+end
+ok(cast.ok and cast_names["long@" .. a] and cast_names["picky@" .. c], "broadcast reaches the other running agents")
+ok(cast_names["long@" .. b] == nil, "broadcast skips the sender")
+ok(#sent == 2, "broadcast sends exactly one message per recipient")
+
+sent = {}
+ab.send = function(text, opts)
+  sent[#sent + 1] = { text = text, opts = opts }
+  return true
+end
+local cast_nosubmit = rpc({ method = "broadcast", text = "hold", token = token_b, submit = false })
+ab.send = original_send
+local all_hold = cast_nosubmit.ok and #sent == 2
+for _, item in ipairs(sent) do
+  all_hold = all_hold and item.opts.submit == false
+end
+ok(all_hold, "broadcast forwards submit = false to every recipient")
+
+-- 11) spawn：派生 helper、隐藏、退出回报 -------------------------------------
+-- 先接管 send：envp 启动即退出，回报可能在我来得及断言之前就发生。
+local reported = false
+local notified = {}
+local orig_notify = vim.notify
+vim.notify = function(msg, level)
+  notified[#notified + 1] = tostring(msg)
+  return orig_notify(msg, level)
+end
+sent = {}
+ab.send = function(text, opts)
+  sent[#sent + 1] = { text = text, opts = opts }
+  if text:find("helper envp@", 1, true) and text:find("exited", 1, true) then
+    reported = true
+  end
+  return true
+end
+local spawn_res = rpc({ method = "spawn", profile = "envp", token = token_b })
+ok(spawn_res.ok and spawn_res.name:match("^envp@%d+$") ~= nil, "rpc spawn starts a helper")
+-- envp 启动即退出，别按 status 找：直接按 label 里的 bufnr 认
+local helper = spawn_res.ok and tonumber(spawn_res.name:match("@(%d+)$")) or nil
+ok(helper ~= nil and #vim.fn.win_findbuf(helper) == 0, "a spawned helper stays hidden (no window)")
+ok(helper ~= nil and state.get(helper).report_to == b, "the helper remembers which agent spawned it")
+ok(helper ~= nil and vim.bo[helper].buflisted == false, "a hidden helper stays out of :ls")
+
+vim.wait(5000, function()
+  return reported
+end, 50)
+ab.send = original_send
+vim.notify = orig_notify
+ok(reported, "the helper reports its exit to the parent agent")
+ok(#sent >= 1 and sent[1].opts.bufnr == b, "the report is addressed to the parent buffer")
+ok(#notified == 0, "a reported helper exit does not also raise a notification")
+
+-- spawn 的环境变量里带着父 Agent 的 label（上面的 envp 已经写过文件）
+local parent_line = vim.fn.filereadable(env_file) == 1 and vim.fn.readfile(env_file)[4] or nil
+ok(parent_line == "long@" .. b, "AGENT_BUFFER_PARENT names the parent agent")
+
+-- spawn 的初始消息与工作目录
+local cwd_dir = vim.fn.tempname()
+vim.fn.mkdir(cwd_dir, "p")
+local cwd_spawn = rpc({ method = "spawn", profile = "envp", token = token_b, cwd = cwd_dir })
+local cwd_buf = cwd_spawn.ok and tonumber(cwd_spawn.name:match("@(%d+)$"))
+ok(cwd_buf ~= nil and state.get(cwd_buf).cwd == cwd_dir, "spawn honors the cwd option")
+
+sent = {}
+ab.send = function(text, opts)
+  sent[#sent + 1] = { text = text, opts = opts }
+  return true
+end
+local prompt_spawn = rpc({ method = "spawn", profile = "long", token = token_b, text = "review the diff\27[201~" })
+local prompt_buf = prompt_spawn.ok and tonumber(prompt_spawn.name:match("@(%d+)$"))
+-- 别的 helper 也可能在这期间回报退出，只认发给 prompt_buf 的那条
+local function prompt_sent()
+  for _, item in ipairs(sent) do
+    if
+      item.opts.bufnr == prompt_buf
+      and item.text:find("review the diff", 1, true)
+      and not item.text:find("\27", 1, true)
+    then
+      return true
+    end
+  end
+  return false
+end
+vim.wait(6000, prompt_sent, 50)
+ok(prompt_buf ~= nil and prompt_sent(), "spawn sends the initial message to the helper (control characters stripped)")
+if prompt_buf then
+  vim.api.nvim_buf_call(prompt_buf, function()
+    ab.kill()
+  end)
+end
+ab.send = original_send
+
+ok(rpc({ method = "spawn", profile = "nosuch" }).ok == false, "spawn refuses an unknown profile")
+
+local visible_spawn = rpc({ method = "spawn", profile = "envp", token = token_b, visible = true })
+local visible_buf = visible_spawn.ok and tonumber(visible_spawn.name:match("@(%d+)$"))
+ok(visible_buf ~= nil and #vim.fn.win_findbuf(visible_buf) == 1, "spawn --visible opens the helper in a split")
+ok(visible_buf ~= nil and vim.bo[visible_buf].buflisted == true, "a visible helper is listed like a normal agent")
+if visible_buf then
+  -- 只关窗口，不在这里 jobstop：headless 下杀掉终端 job 再关窗会让 Neovim 退出时崩溃。
+  -- envp 自己会很快退出，剩下的清理交给 Neovim 收尾。
+  for _, win in ipairs(vim.fn.win_findbuf(visible_buf)) do
+    pcall(vim.api.nvim_win_close, win, false)
+  end
+end
+
+-- 12) CLI：read / key / wait / tell --all / spawn -----------------------------
+local read_out = run_cli({ "read", "#" .. a })
+ok(read_out.code == 0, "cli read exits cleanly")
+
+local key_out = run_cli({ "key", "#" .. a, "esc" })
+ok(key_out.code == 0 and key_out.output:find("sent esc to long@" .. a), "cli key reports the target")
+
+local wait_out = run_cli({ "wait", "#" .. a, "--quiet-ms", "100", "--timeout", "5000" })
+ok(wait_out.code == 0 and wait_out.output:find("quiet"), "cli wait returns when the output goes quiet")
+
+-- 已退出的目标：wait 直接报退出码，read 仍能读到最后输出
+local wait_exited = run_cli({ "wait", "#" .. envp, "--timeout", "5000" })
+ok(wait_exited.code == 0 and wait_exited.output:find("exited %(code 0%)"), "cli wait reports an already exited target")
+local read_exited_out = run_cli({ "read", "#" .. envp })
+ok(read_exited_out.code == 0, "cli read still works after the target exited")
+
+local empty_match = run_cli({ "wait", "#" .. a, "--match", "" })
+ok(empty_match.code ~= 0 and empty_match.output:find("non%-empty") ~= nil,
+  "cli wait rejects an empty --match instead of matching immediately")
+
+local bad_regex = run_cli({ "wait", "#" .. a, "--regex", "[", "--timeout", "1000" })
+ok(bad_regex.code ~= 0 and bad_regex.output:find("invalid %-%-regex"), "cli wait rejects a malformed regex before polling")
+
+local unmatched = run_cli({ "wait", "#" .. a, "--match", "NEVER_APPEARS_XYZ", "--timeout", "600" })
+ok(unmatched.code ~= 0 and unmatched.output:find("timed out") and not unmatched.output:find("quiet"),
+  "cli wait --match keeps waiting instead of settling on quiet")
+
+-- headless 下终端行内容为空，用能匹配空串的 pattern 验证 --regex 的成功路径
+local regex_hit = run_cli({ "wait", "#" .. a, "--regex", "^$", "--timeout", "2000" })
+ok(regex_hit.code == 0 and regex_hit.output:find("matched"), "cli wait --regex reports a match")
+
+local cast_out = run_cli({ "tell", "--all", "hello", "everyone" })
+ok(cast_out.code == 0 and cast_out.output:find("sent to long@" .. a), "cli tell --all broadcasts")
+
+ab.send = function()
+  return false
+end
+local cast_fail_out = run_cli({ "tell", "--all", "hello" })
+ab.send = original_send
+ok(cast_fail_out.code ~= 0 and cast_fail_out.output:find("failed:") and cast_fail_out.output:find("not accepting input"),
+  "cli tell --all reports refused recipients and exits non-zero")
+
+local bad_lines = run_cli({ "read", "#" .. a, "--lines", "abc" })
+ok(bad_lines.code ~= 0 and bad_lines.output:find("needs a number"), "cli rejects a non-numeric --lines")
+
+local bad_timeout = run_cli({ "wait", "#" .. a, "--timeout", "5s" })
+ok(bad_timeout.code ~= 0 and bad_timeout.output:find("needs a number"), "cli rejects a non-numeric --timeout")
+
+local bad_cwd = run_cli({ "spawn", "envp", "--cwd", "no-such-dir-xyz" })
+ok(bad_cwd.code ~= 0 and bad_cwd.output:find("not a directory"), "cli spawn rejects a missing --cwd")
+
+-- 相对 --cwd 按调用方（Agent）的 cwd 解析，而不是 Neovim 的 cwd
+local function norm(p)
+  p = vim.fn.fnamemodify(p, ":p"):gsub("\\", "/")
+  return (p:gsub("/+$", ""))
+end
+local cwd_out = run_cli({ "spawn", "envp", "--cwd", "." }, nil, nil, cwd_dir)
+local cwd_label = cwd_out.output:match("spawned (envp@%d+)")
+local cwd_buf = cwd_label and tonumber(cwd_label:match("@(%d+)$"))
+ok(
+  cwd_buf ~= nil
+    and state.get(cwd_buf)
+    and norm(state.get(cwd_buf).cwd) == norm(cwd_dir)
+    and norm(cwd_dir) ~= norm(vim.fn.getcwd()),
+  "cli spawn resolves a relative --cwd from the caller's cwd"
+)
+
+sent = {}
+ab.send = function(text, opts)
+  sent[#sent + 1] = { text = text, opts = opts }
+  return true
+end
+local cast_hold_out = run_cli({ "tell", "--all", "--no-submit", "hold" })
+ab.send = original_send
+-- helper 可能还活着，收件人数量不固定；关键是每一份都透传了 submit = false
+local all_nosubmit = true
+for _, item in ipairs(sent) do
+  if item.opts.submit ~= false then
+    all_nosubmit = false
+  end
+end
+ok(cast_hold_out.code == 0 and #sent >= 2 and all_nosubmit, "cli tell --all --no-submit is honored")
+
+local spawn_out = run_cli({ "spawn", "envp" })
+ok(spawn_out.code == 0 and spawn_out.output:find("spawned envp@"), "cli spawn starts a helper")
+
+local cwd_no_value = run_cli({ "spawn", "envp", "--cwd" })
+ok(cwd_no_value.code ~= 0 and cwd_no_value.output:find("needs a value"), "cli spawn --cwd without a value is rejected")
 
 if #failures == 0 then
   print(("tell: ALL %d PASSED"):format(passed))

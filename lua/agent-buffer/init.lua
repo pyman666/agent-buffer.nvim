@@ -175,9 +175,10 @@ end
 ---@param started_at? number
 ---@param intentional boolean
 ---@param displayed boolean 退出时是否有窗口显示该 Buffer
-local function notify_exit(profile_name, code, started_at, intentional, displayed)
+---@param reported? boolean 已把退出报告发给父 Agent 时不再重复通知
+local function notify_exit(profile_name, code, started_at, intentional, displayed, reported)
   local policy = config.options.notify_on_exit
-  if policy == false or intentional then
+  if policy == false or intentional or reported then
     return
   end
   -- 默认 "hidden"：人正看着这个 Buffer 时不吵他
@@ -220,7 +221,25 @@ local function on_job_exit(bufnr, profile_name, code)
       pattern = "AgentBufferExit",
       data = { bufnr = bufnr, profile = profile_name, exit_code = code },
     })
-    notify_exit(profile_name, code, prev.started_at, intentional, displayed)
+    -- spawn 出来的 helper：退出时把结果回报给父 Agent。回报成功就不再弹通知，
+    -- 否则同一个退出会同时出现「发给父 Agent 的消息」和一条桌面通知。
+    -- 父 Agent 已退出 / 正在弹窗时 tell 会失败，这时退回普通通知。
+    -- 退出 Neovim 时 RPC 已经不能用，父 Agent 也不在了，回报没有意义。
+    local report_to = prev.report_to
+    local reported = false
+    local exiting = vim.v.exiting
+    if report_to and report_to ~= bufnr and not (type(exiting) == "number" and exiting ~= 0) then
+      pcall(function()
+        local label = message.label(bufnr) or profile_name
+        local ok = message.tell(
+          "#" .. report_to,
+          ("[agent-buffer] helper %s exited (code %d)"):format(label, code),
+          {}
+        )
+        reported = ok == true
+      end)
+    end
+    notify_exit(profile_name, code, prev.started_at, intentional, displayed, reported)
 
     -- close_on_exit: true / "success" = 正常退出（exit_code == 0）；"always" = 任何退出都关。
     -- 主动停止（restart / kill）不算：用户明确要保留那个 Buffer 回看输出。
@@ -263,7 +282,8 @@ local function agent_buffer_name(profile_name)
   return name
 end
 
-local function start_job_in_buffer(bufnr, profile_name, cwd_override)
+local function start_job_in_buffer(bufnr, profile_name, cwd_override, job_opts)
+  job_opts = job_opts or {}
   local opts = config.options
   local profile = opts.profiles[profile_name]
   if not profile or not profile.cmd or #profile.cmd == 0 then
@@ -284,6 +304,9 @@ local function start_job_in_buffer(bufnr, profile_name, cwd_override)
   local token = ("%d-%d"):format(bufnr, vim.uv and vim.uv.hrtime() or (os.time() * 1000))
   -- 与 profile.env 合并：插件注入的是 RPC 地址和客户端路径，让 Agent 能找回来话。
   local env = vim.tbl_extend("force", {}, profile.env or {}, message.env(token))
+  if job_opts.parent_label then
+    env.AGENT_BUFFER_PARENT = job_opts.parent_label
+  end
   local ok, job_id = pcall(vim.fn.jobstart, cmd, {
     term = true,
     cwd = cwd,
@@ -307,11 +330,14 @@ local function start_job_in_buffer(bufnr, profile_name, cwd_override)
     exit_code = nil,
     cwd = cwd,
     started_at = vim.uv and vim.uv.now() or (os.time() * 1000),
+    -- spawn 出来的 helper 退出时回报给父 Agent（普通 open/new 没有这一项）
+    report_to = job_opts.report_to,
   }
   set_buffer_meta(bufnr, meta)
   -- 刚开出来的 Agent 就是当前 Buffer：直接记为最近聚焦（本次 BufEnter 发生时
   -- 状态还没写入，光靠 autocmd 会漏掉第一个）。
-  if vim.api.nvim_get_current_buf() == bufnr then
+  -- 隐藏 spawn 不抢焦点：它在 nvim_buf_call 里启动，当前 Buffer 恰好是它。
+  if job_opts.focus ~= false and vim.api.nvim_get_current_buf() == bufnr then
     state.focus(bufnr)
   end
 
@@ -870,6 +896,75 @@ function M.send_esc(bufnr)
   return chansend(meta.job_id, "\27")
 end
 
+-- 逻辑按键 -> 终端字节：别让调用方自己拼 \27。
+-- 方向键有两套编码：普通模式是 CSI（\27[A），开了 DECCKM（application cursor keys）
+-- 的 TUI 只认 SS3（\27OA）；两套都给，免得按了没反应。
+local KEY_BYTES = {
+  esc = "\27",
+  ["ctrl-c"] = "\3",
+  ["ctrl-d"] = "\4",
+  enter = "\r",
+  tab = "\t",
+  backspace = "\127",
+  up = "\27[A",
+  down = "\27[B",
+  ["up-app"] = "\27OA",
+  ["down-app"] = "\27OB",
+}
+
+---发一个逻辑按键给 Agent（"esc" / "ctrl-c" / "ctrl-d" / "enter" / "tab" / "backspace" /
+---"up" / "down"，以及 DECCKM 下的 "up-app" / "down-app"）。
+---@param bufnr? integer 缺省为当前 Buffer
+---@param key string
+---@param opts? { silent?: boolean }
+---@return boolean ok
+---@return string|nil err
+function M.send_keys(bufnr, key, opts)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  local bytes = KEY_BYTES[key]
+  if not bytes then
+    return false, ("unknown key '%s'"):format(tostring(key))
+  end
+  local meta = state.get(bufnr)
+  if not meta or meta.status ~= "running" or not meta.job_id then
+    return false, "agent is not running"
+  end
+  local ok = chansend(meta.job_id, bytes, { silent = opts and opts.silent })
+  return ok, ok and nil or "key not delivered"
+end
+
+---读终端末尾的文本（供脚本 / 另一个 Agent 看最近输出）。
+---@param bufnr? integer 缺省为当前 Buffer
+---@param opts? { lines?: integer } 默认 40 行，最多 200
+---@return string|nil text
+---@return string|nil err
+function M.read(bufnr, opts)
+  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  opts = opts or {}
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return nil, "buffer is gone"
+  end
+  if not state.get(bufnr) then
+    return nil, "not an agent buffer"
+  end
+  local lines = math.max(1, math.min(200, math.floor(tonumber(opts.lines) or 40)))
+  -- 终端 Buffer 的行是整屏：内容底下是没画到的空白。先多读一屏，把尾部空白裁掉，
+  -- 再取最后 lines 行——否则 50 行窗口只输出 5 行时，默认 40 行会全是空白。
+  local pad = math.max(200, vim.o.lines or 0)
+  local tail = screen.tail(bufnr, lines + pad)
+  while #tail > 0 and tail[#tail]:match("^%s*$") do
+    tail[#tail] = nil
+  end
+  while #tail > lines do
+    table.remove(tail, 1)
+  end
+  -- 内容上方也可能留着没画过的空白行
+  while #tail > 0 and tail[1]:match("^%s*$") do
+    table.remove(tail, 1)
+  end
+  return table.concat(tail, "\n"), nil
+end
+
 ---目标 Agent Buffer：显式 profile > 当前 Buffer > 最近聚焦过的 > 最近启动的。
 ---「最近聚焦」比「最近启动」更符合直觉：同时跑两个 Agent 时，从普通 Buffer 发送
 ---应该发给刚才在用的那个，而不是更早/更晚启动的那个。
@@ -1112,6 +1207,66 @@ function M.open_current_file(opts)
   if file and file ~= "" then
     -- 等 Agent 打出首屏再发上下文（只发路径，不带行号）
     send_when_ready(bufnr, file, opts.submit)
+  end
+  return bufnr
+end
+
+---由另一个 Agent 派生一个 helper：默认不占窗口、不抢焦点，退出时把结果回报给父 Agent。
+---初始 prompt 复用 open_current_file 的「等首屏再发」逻辑。
+---@param profile_name string
+---@param opts? { cwd?: string, prompt?: string, submit?: boolean, visible?: boolean, parent_token?: string }
+---@return integer|nil bufnr
+---@return string|nil err
+function M.spawn(profile_name, opts)
+  opts = opts or {}
+  profile_name = profile_name or config.options.default_profile
+  local profile = config.options.profiles[profile_name]
+  if not profile or not profile.cmd or #profile.cmd == 0 then
+    return nil, ("profile '%s' is not configured"):format(tostring(profile_name))
+  end
+  local parent = message.buffer_of_token(opts.parent_token)
+  local bufnr = vim.api.nvim_create_buf(true, false)
+  vim.bo[bufnr].bufhidden = "hide"
+  vim.bo[bufnr].scrollback = config.options.scrollback
+  -- 隐藏 helper 不进 :ls / bufferline：它属于父 Agent，人要看时用 spawn 返回的 bufnr。
+  vim.bo[bufnr].buflisted = opts.visible == true
+  wire_term_esc(bufnr, profile_name)
+  wire_normal_scroll(bufnr)
+
+  -- jobstart(term=true) 要求目标 Buffer 是当前的；nvim_buf_call 可以在不显示它的前提下
+  -- 满足这个条件，于是 helper 不会抢走当前窗口。
+  local ok, res = pcall(vim.api.nvim_buf_call, bufnr, function()
+    local job_id, err = start_job_in_buffer(bufnr, profile_name, opts.cwd, {
+      focus = false,
+      parent_label = parent and message.label(parent) or nil,
+      report_to = parent,
+    })
+    return { job_id = job_id, err = err }
+  end)
+  if not ok or type(res) ~= "table" or not res.job_id then
+    if vim.api.nvim_buf_is_valid(bufnr) then
+      pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+    end
+    return nil, (not ok and tostring(res)) or (type(res) == "table" and res.err) or "failed to start"
+  end
+
+  if opts.visible then
+    -- 窗口可能拒绝换 Buffer（winfixbuf、浮窗、太多窗口）：进程已经起来了，
+    -- 提示用户但不要丢掉 helper。
+    local ok_open = pcall(vim.cmd, "vertical sbuffer " .. bufnr)
+    if not ok_open then
+      notify(
+        ("spawned %s but could not open it in a split"):format(message.label(bufnr) or profile_name),
+        vim.log.levels.WARN
+      )
+    end
+  end
+  if opts.prompt and opts.prompt ~= "" then
+    -- 和 tell 同一套清洗：ESC 会提前结束 bracketed paste
+    local prompt = message.sanitize(opts.prompt)
+    if prompt:find("%S") then
+      send_when_ready(bufnr, prompt, opts.submit ~= false)
+    end
   end
   return bufnr
 end

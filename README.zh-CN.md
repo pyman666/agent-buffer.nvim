@@ -19,31 +19,10 @@
 
 一个轻量的 Neovim 插件：**Agent 就是运行在 Neovim Buffer 里的一个终端进程。**
 
-不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制，
-插件只提供少量面向 Agent 的默认行为、生命周期命令与扩展点。
+不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制。
+Agent 之间还能通过 Neovim 互发消息、群发、读输出、发按键、等它，甚至互相启动——不需要额外进程，也不需要 MCP。
 
-## 🆕 新功能：Agent 之间可以直接对话 👇
-
-**一个 Neovim，多个 Agent——开箱就能互相发消息。**
-
-插件启动的每个 Agent 都自带一个极小的内置客户端：Claude Code 可以把活派给隔壁的 pi，审查 Agent 可以
-直接戳写代码的那个 Agent，一个协调者可以把任务分发给一整队 Agent：
-
-```sh
-"$AGENT_BUFFER_CLI" list                                  # claude@3  pi@5  codex@7
-"$AGENT_BUFFER_CLI" tell claude@5 "看一下 src/api.lua，只报告可执行的结论"
-```
-
-**零配置、零额外进程、零 MCP、零插件。** Neovim 本身就是 RPC 枢纽，插件直接借道：Agent 敲一条命令，
-消息就落进另一个 Agent 的终端，效果等同于你亲手打字。多行消息走一次 bracketed paste，回车顺带帮你按；
-回复自动带 `[from claude@3]` 前缀，这个名字本身就能直接当 target 回信。它依然只是个终端 Buffer——
-只不过这个终端 Buffer 现在能跟编辑器里的每一个 Agent 对话。
-
-完整用法和少量限制见下方 [与其他 Agent 通信](#与其他-agent-通信)。
-
-## 常规功能 👇
-
-新的通信层之下，核心依然是一个刻意保持小巧、原生的 Agent 终端 Buffer：
+## 功能
 
 - **任意 CLI Agent 即普通终端 Buffer** — Buffer、Window、Tab 100% 归 Neovim（`:ls`、`:split`、`:tab`、
   `:bdelete!`），不做聊天界面，也不做 Agent 管理器
@@ -53,6 +32,9 @@
   打开 Agent 并把当前文件路径作为上下文发给它
 - **Agent 生命周期** — `:AgentBuffer`、`:AgentBufferNew`、`:AgentBufferRestart`（先确认新命令可运行再停旧
   进程）、`:AgentBufferKill`，以及可选的退出自动关闭与退出通知
+- **Agent 之间通信** — 每个 Agent 都自带一个极小客户端：`tell` 兄弟 Agent、`read` 它的输出、发一个
+  `key`、`wait` 等它、用 `tell --all` 群发，或在 Agent 里 `spawn` 另一个 Agent。Neovim 就是枢纽，
+  不需要额外进程、MCP 或配置；详见 [与其他 Agent 通信](#与其他-agent-通信)
 - **滚动转发** — Normal 模式下滚轮和 `j`/`k` 转发给 Agent，滚它自己的历史，而不是滚一份过时的终端快照
 - **智能 `<Esc>`** — 一键离开 Terminal Mode；Agent 正在显示弹窗、且 profile 声明了弹窗提示 / pattern /
   input_marker 时，`<Esc>` 改为发给 Agent 关闭弹窗
@@ -246,6 +228,9 @@ Agent Buffer；在普通 Buffer 中调用时发给**最近聚焦**的那个运�
 本插件启动的 Agent 之间可以互相发消息。Neovim 就是中转站：它本身就是 RPC server，每个 Agent 进程启动时
 都会拿到几个指回它的环境变量，不需要额外安装任何东西。
 
+客户端可以 `tell` 兄弟 Agent、`read` 它的输出、发一个 `key`、`wait` 等它、用 `tell --all` 群发，或者在
+Agent 里 `spawn` 另一个 Agent。
+
 在 Agent 的终端里：
 
 ```sh
@@ -255,14 +240,36 @@ Agent Buffer；在普通 Buffer 中调用时发给**最近聚焦**的那个运�
 "$AGENT_BUFFER_CLI" tell bufnr:5 --stdin <<'EOF' # 长消息从 stdin 读
 ...
 EOF
+"$AGENT_BUFFER_CLI" read claude@5 --lines 80     # 看目标的最近输出（退出后也能读）
+"$AGENT_BUFFER_CLI" key claude@5 esc             # 发一个按键：esc / ctrl-c / ctrl-d / enter / tab / backspace / up / down
+"$AGENT_BUFFER_CLI" key claude@5 up-app          # 同一个方向键的 SS3 形式，给启用 application cursor keys 的 TUI
+"$AGENT_BUFFER_CLI" wait claude@5 --quiet-ms 1500        # 等它不再输出
+"$AGENT_BUFFER_CLI" wait claude@5 --match "Done" --timeout 600000
+"$AGENT_BUFFER_CLI" tell --all "构建已经恢复"     # 发给除自己之外所有运行中的 Agent
+"$AGENT_BUFFER_CLI" spawn codex --cwd ../other-repo "审一下改动"
+"$AGENT_BUFFER_CLI" spawn codex --visible "审一下 src/api.lua 的改动"
 ```
+
+`read` 打印目标终端最后 `--lines`（默认 40）行，并去掉屏幕没画到的空白行；目标退出后照样能读（`wait`
+遇到已退出的目标会输出 `exited (code N)`）。不带 `--match` / `--regex` 的 `wait` 只等「安静」：Agent
+思考时间超过 `--quiet-ms`（默认 1000）时也会被当成结束，要判断真正完成请用 `--match`。`--match` 是纯文本子串，`--regex` 是 **Lua pattern**（不是 PCRE：用 `%d`、`%s` 这类写法）；两者都只看
+最后 `--lines` 行（`wait` 默认 60），滚出窗口的标记看不到。
+
+`spawn` 让一个 Agent 拉起另一个 Agent：默认隐藏（不开窗口、不抢焦点、不进 `:ls`），加 `--visible` 才分屏
+显示，`--cwd DIR` 可指定工作目录。初始消息在 helper 打出首屏后发送；helper 退出时父 Agent 会收到一条普通
+消息 `[agent-buffer] helper codex@7 exited (code 0)`，这条消息代替退出通知。helper 的环境变量里有
+`AGENT_BUFFER_PARENT` 指向父 Agent，可以在退出前用 `tell` 回报结果。helper 的 Buffer 会留着（不进 `:ls`），
+方便事后 `read` 最后的输出（除非开了 `close_on_exit`，那样它会像普通 Agent 一样被删掉），用完 `:bdelete`
+删掉即可。运行中的 helper 仍然是普通 Agent，`:AgentBuffer
+<profile>` 可能跳到它；想要新开一个用 `:AgentBufferNew`。`wait` 的轮询在客户端进程里做，Neovim 端不为它起任何
+定时器。
 
 客户端是 `$AGENT_BUFFER_CLI`（随插件分发：Windows 下是 `bin/agent-buffer.cmd`，cmd/PowerShell 里用
 `%AGENT_BUFFER_CLI%`；其余平台是 `bin/agent-buffer`）。它**不在 `PATH` 上**，要通过这个变量调用，因此也不依赖
 `PATH`。消息按普通终端输入投递：多行走 bracketed paste，末尾默认补回车，接收方会当作一次提问。来自其他
 Agent 的消息带 `[from claude@3]` 前缀——这个名字本身就可以直接作为回复的 target。消息正文里的 ESC 等控制
-字符会被剥掉。选项：`--stdin`、`--force`、`--no-submit`、`--help` / `-h`；`--` 用来结束选项解析，消息里出现
-独立的选项词（`--help`、`--force` 等）时把它写在 target 之后。
+字符会被剥掉。选项：`--stdin`、`--force`、`--no-submit`、`--visible` / `--cwd`（spawn）、`--help` / `-h`；
+`--` 用来结束选项解析，消息里出现独立的选项词（`--help`、`--force` 等）时把它写在 target 之后。
 
 以下情况拒绝投递：目标没在运行、目标就是发送方自己、消息为空、目标正显示弹窗或菜单——按 profile 的
 `dialog_hint` / `dialog_pattern` 判断，目标就是当前 Buffer 且处于 Terminal Mode 时还会用 `input_marker`。
@@ -278,6 +285,7 @@ Agent 的消息带 `[from claude@3]` 前缀——这个名字本身就可以直�
 | `AGENT_BUFFER_TOKEN` | 本次运行的身份，`whoami` 与消息来源前缀用它 |
 | `AGENT_BUFFER_CLI` | 客户端脚本路径 |
 | `AGENT_BUFFER_NVIM` | Neovim 可执行文件，客户端因此不依赖 `PATH` 上的 `nvim` |
+| `AGENT_BUFFER_PARENT` | 只有 spawn 出来的 helper 才有：父 Agent 的目标名 |
 
 `AGENT_BUFFER_ADDR` 给 Agent 及其子进程的是与 `$NVIM` 相同的 RPC 访问权；`AGENT_BUFFER_TOKEN` 只是身份
 标签，不是密钥：Agent 里跑的任何东西都能调用客户端，也能在消息里伪造任意 `[from ...]` 前缀。请把本插件
@@ -316,6 +324,9 @@ ab.send_line({ submit, profile })  -- 发送当前行到目标 Agent Buffer
 ab.send_visual({ submit, profile })-- 发送 Visual 选区到目标 Agent Buffer
 ab.send_command("text", opts)      -- :AgentBufferSend 的底层实现
 ab.tell(target, text, { submit, force }) -- 给另一个 Agent 发消息（profile、"bufnr:N" 或 "claude@3"）
+ab.read(bufnr, { lines })          -- 读该 Buffer 最近的终端输出
+ab.send_keys(bufnr, "esc")         -- 发一个逻辑按键（esc / ctrl-c / ctrl-d / enter / tab / backspace / up / down / up-app / down-app）
+ab.spawn("codex", { prompt = "审一下改动", cwd = "../repo", visible = false }) -- 派生一个 helper Agent
 ab.open_current_file()             -- 垂直分屏打开 Agent，并把当前文件路径作为上下文发送（Agent 自行处理）
 ab.scroll("up", { silent })        -- 把滚轮事件转发给 Agent（滚动其自身历史）
 ab.send_esc()                      -- 把裸 Esc 发给 Agent（关闭其弹窗）

@@ -20,33 +20,10 @@
 A lightweight Neovim plugin: **an Agent is just a terminal process running inside a Neovim buffer.**
 
 Not tied to any specific Agent, no chat UI, no Agent manager. Buffers, windows, and tabs are left to
-Neovim's native mechanisms. The plugin only adds a handful of Agent-oriented defaults, lifecycle
-commands, and extension points.
+Neovim's native mechanisms. Agents can also reach each other through Neovim — message, broadcast, read
+output, send a key, wait, or spawn one another — with no extra process and no MCP.
 
-## 🆕 New feature: Agents that talk to each other 👇
-
-**One Neovim, many Agents — and they can message each other out of the box.**
-
-Every Agent started by this plugin ships with a tiny built-in client, so a Claude Code pane can hand work to a
-pi pane, a review Agent can ping the one that wrote the code, or a coordinator can fan out to a whole fleet:
-
-```sh
-"$AGENT_BUFFER_CLI" list                                  # claude@3  pi@5  codex@7
-"$AGENT_BUFFER_CLI" tell claude@5 "review src/api.lua — report only actionable findings"
-```
-
-**Zero setup, zero extra processes, zero MCP, zero config.** Neovim is already an RPC hub, so the plugin
-piggybacks on it: the Agent runs one command and the message lands in the other Agent's terminal as if you
-typed it. Multi-line messages go in as a single bracketed paste, with Enter pressed for you. Replies carry a
-`[from claude@3]` prefix, which is a valid target all by itself — the other Agent can answer back with one
-command. It is still just a terminal buffer; that terminal buffer can now talk to every other Agent in your
-editor.
-
-Jump to [Talking to another Agent](#talking-to-another-agent) for the full details and the few limits.
-
-## Everyday features 👇
-
-Under the new messaging layer, the core is still a deliberately small, native Agent terminal buffer:
+## Features
 
 - **Any CLI Agent as a plain terminal buffer** — buffers, windows and tabs stay 100% Neovim (`:ls`, `:split`,
   `:tab`, `:bdelete!`); no chat UI, no Agent manager
@@ -57,6 +34,10 @@ Under the new messaging layer, the core is still a deliberately small, native Ag
 - **Agent lifecycle** — `:AgentBuffer`, `:AgentBufferNew`, `:AgentBufferRestart` (checks that the new command
   is runnable before stopping the old process), `:AgentBufferKill`, plus optional close-on-exit and exit
   notifications
+- **Agents that talk to each other** — every Agent ships with a tiny client: `tell` a sibling, `read` its
+  output, send a `key`, `wait` for it, broadcast with `tell --all`, or `spawn` another Agent from inside one.
+  Neovim is the hub, so there is no extra process, no MCP and no setup; see
+  [Talking to another Agent](#talking-to-another-agent)
 - **Scroll forwarding** — mouse wheel and `j`/`k` in Normal Mode scroll the Agent's own history instead of a
   stale terminal buffer
 - **Smart `<Esc>`** — one key leaves Terminal Mode; when the Agent is showing a dialog and the profile declares
@@ -260,6 +241,9 @@ actually terminates it.
 Agents started by this plugin can message each other. Neovim is the hub: it already runs an RPC server, and
 each Agent process is started with a few environment variables pointing back at it. Nothing extra is installed.
 
+The client can `tell` a sibling, `read` its output, send a single `key`, `wait` for it, broadcast with
+`tell --all`, and `spawn` another Agent from inside one.
+
 From inside an Agent's terminal:
 
 ```sh
@@ -269,7 +253,32 @@ From inside an Agent's terminal:
 "$AGENT_BUFFER_CLI" tell bufnr:5 --stdin <<'EOF' # long message from stdin
 ...
 EOF
+"$AGENT_BUFFER_CLI" read claude@5 --lines 80     # the target's recent output (works after it exited)
+"$AGENT_BUFFER_CLI" key claude@5 esc             # one key: esc, ctrl-c, ctrl-d, enter, tab, backspace, up, down
+"$AGENT_BUFFER_CLI" key claude@5 up-app          # same arrow, SS3 form for TUIs using application cursor keys
+"$AGENT_BUFFER_CLI" wait claude@5 --quiet-ms 1500        # until it stops printing
+"$AGENT_BUFFER_CLI" wait claude@5 --match "Done" --timeout 600000
+"$AGENT_BUFFER_CLI" tell --all "the build is green again" # every running agent but yourself
+"$AGENT_BUFFER_CLI" spawn codex --cwd ../other-repo "review the diff"
+"$AGENT_BUFFER_CLI" spawn codex --visible "review the diff in src/api.lua"
 ```
+
+`read` prints the last `--lines` (default 40) rows of the target's terminal with the blank screen padding
+trimmed, and keeps working after the target exits (`wait` reports `exited (code N)` in that case). `wait` without
+`--match`/`--regex` only waits for **quiet**: an Agent that thinks longer than `--quiet-ms` (default 1000) looks
+finished, so prefer `--match` when you need a real completion signal. `--match` is a literal substring and `--regex` is a **Lua pattern** (not PCRE: use `%d`, `%s`, and so on);
+both only look at the last `--lines` rows (default 60 for `wait`), so a marker that scrolled far up will not
+be seen.
+
+`spawn` starts another Agent from inside an Agent. It is hidden by default (no window, no focus change, not
+listed in `:ls`); pass `--visible` to open it in a split, `--cwd DIR` to run it elsewhere. The initial message
+is sent once the helper's first screen appears, and when the helper exits the parent receives a normal message:
+`[agent-buffer] helper codex@7 exited (code 0)` — that message replaces the exit notification. The helper gets
+`AGENT_BUFFER_PARENT` naming the parent, so it can `tell` back before exiting. Its buffer stays behind (unlisted)
+so you can `read` the last output — unless `close_on_exit` is on, which deletes it like any other Agent; delete it
+with `:bdelete` when you are done. A running helper is still an
+ordinary Agent, so `:AgentBuffer <profile>` can jump to it — use `:AgentBufferNew` when you want a fresh one.
+`wait` polls the target's output from the client process — Neovim itself runs no timers for it.
 
 The client is `$AGENT_BUFFER_CLI` (shipped as `bin/agent-buffer`, or `bin/agent-buffer.cmd` on Windows; in
 cmd/PowerShell use `%AGENT_BUFFER_CLI%`). It is not added to `PATH`, so invoke it through that variable; it
@@ -277,8 +286,8 @@ works even when nothing is on `PATH`. Messages arrive as ordinary terminal input
 one bracketed paste and Enter is pressed after it, so the receiving Agent treats the message as a prompt. A
 message sent by another Agent is prefixed with `[from claude@3]` — that name is itself a valid target for the
 reply. Control characters such as ESC are stripped from the message text. Options: `--stdin`, `--force`,
-`--no-submit`, `--help` / `-h`; `--` ends option parsing, so put it after the target whenever the message
-contains a standalone option-like word (`--help`, `--force`, ...).
+`--no-submit`, `--visible` / `--cwd` (spawn), `--help` / `-h`; `--` ends option parsing, so put it after the
+target whenever the message contains a standalone option-like word (`--help`, `--force`, ...).
 
 Delivery is refused when the target is not running, when it is the sender itself, when the message is empty,
 and when the target is showing a dialog or menu — judged by the profile's `dialog_hint` / `dialog_pattern`
@@ -297,6 +306,7 @@ command (and the Agent that ran it) waits until Neovim is free.
 | `AGENT_BUFFER_TOKEN` | this run's identity, used by `whoami` and for the sender prefix |
 | `AGENT_BUFFER_CLI` | path to the `agent-buffer` client |
 | `AGENT_BUFFER_NVIM` | the Neovim binary, so the client runs without `nvim` on `PATH` |
+| `AGENT_BUFFER_PARENT` | only for spawned helpers: the parent's target name |
 
 `AGENT_BUFFER_ADDR` grants the same RPC access as `$NVIM` to the Agent and everything it runs, and
 `AGENT_BUFFER_TOKEN` is an identity label, not a secret: anything running inside an Agent can call the client
@@ -341,6 +351,9 @@ ab.send_line({ submit, profile })   -- send the current line to the target Agent
 ab.send_visual({ submit, profile }) -- send the Visual selection to the target Agent buffer
 ab.send_command("text", opts)     -- backing implementation of :AgentBufferSend
 ab.tell(target, text, { submit, force }) -- message another agent (profile, "bufnr:N" or "claude@3")
+ab.read(bufnr, { lines })         -- the buffer's recent terminal output as text
+ab.send_keys(bufnr, "esc")        -- one logical key (esc, ctrl-c, ctrl-d, enter, tab, backspace, up, down, up-app, down-app)
+ab.spawn("codex", { prompt = "review the diff", cwd = "../repo", visible = false }) -- start a helper agent
 ab.open_current_file()            -- open an Agent in a vertical split and send the current file path as context
 ab.scroll("up", { silent })       -- forward a mouse-wheel event to the Agent (scroll its own history)
 ab.send_esc()                     -- send a literal Esc to the Agent (close its dialog)
