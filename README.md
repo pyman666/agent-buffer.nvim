@@ -27,8 +27,9 @@ output, send a key, wait, or spawn one another — with no extra process and no 
 
 - **Any CLI Agent as a plain terminal buffer** — buffers, windows and tabs stay 100% Neovim (`:ls`, `:split`,
   `:tab`, `:bdelete!`); no chat UI, no Agent manager
-- **Five built-in profiles, ready to run** — `pi`, `claude`, `opencode`, `codex`, `copilot`; per-OS command
-  resolution (`.cmd` on Windows), custom profiles with `env` / `cwd`, session resume via the CLI's own flags
+- **Six built-in profiles, ready to run** — `pi`, `claude`, `opencode`, `codex`, `copilot`, `agy`; per-OS
+  command resolution (`.cmd`/`.exe` on Windows), custom profiles with `env` / `cwd`, session resume via the CLI's
+  own flags
 - **Editor → Agent sending** — `:AgentBufferSend[!]`, send the current line or Visual selection, and
   `open_current_file()` to open an Agent and hand it the file path as context
 - **Agent lifecycle** — `:AgentBuffer`, `:AgentBufferNew`, `:AgentBufferRestart` (checks that the new command
@@ -112,8 +113,8 @@ loads, but file changes no longer reload on their own.
 }
 ```
 
-**Popular Agent profiles are built in, out of the box** (no hand-writing): `pi`, `claude`, `opencode`, `codex`, `copilot` (GitHub Copilot CLI).
-Commands are adapted per OS (Windows uses the `.cmd` variant to avoid E903; macOS/Linux use the bare command name).
+**Popular Agent profiles are built in, out of the box** (no hand-writing): `pi`, `claude`, `opencode`, `codex`, `copilot` (GitHub Copilot CLI), `agy` (Google Antigravity CLI).
+Commands are adapted per OS (Windows uses the `.cmd`/`.exe` variant to avoid E903; macOS/Linux use the bare command name).
 If `default_profile` is omitted, `claude` is picked automatically (otherwise the first one).
 
 To override or add profiles and enable session resume, pass `profiles` (deep-merged with the built-ins:
@@ -122,7 +123,7 @@ same name overrides, new names are added):
 ```lua
 require("agent-buffer").setup({
   profiles = {
-    -- Override the built-in claude to resume the last session (-c is the Agent's own flag)
+    -- Override the built-in claude to resume the last session (-c is the Agent's own flag; agy also uses -c)
     claude = { cmd = { "claude", "-c" } },      -- codex uses { "codex", "resume", "--last" }, copilot uses { "copilot", "--continue" }
     myagent = { cmd = { "my-agent-cli" } }, -- add a custom Agent
   },
@@ -152,7 +153,7 @@ Windows `.cmd` variant) and the current Agent buffers.
 ## Quick start
 
 ```lua
--- 1) Install + one line of config (pi/claude/opencode/codex/copilot built in, out of the box)
+-- 1) Install + one line of config (pi/claude/opencode/codex/copilot/agy built in, out of the box)
 require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
@@ -193,6 +194,7 @@ plugin sends `<Esc>` to the Agent when it recognizes a dialog, and returns to No
 | `claude` | `Esc to close` / `Esc to clear` near the bottom of the screen |
 | `pi` | the `/resume` search row, or `escape/ctrl+c to cancel` near the bottom |
 | `codex` | `esc clear search/close` / `esc back` near the bottom |
+| `agy` | `Keyboard:` / `Clear Search/Exit` / `esc to cancel` / `esc to dismiss` / `esc dismiss` / `esc to close` near the bottom |
 
 Custom profiles can opt in with any of:
 
@@ -389,7 +391,7 @@ vim.keymap.set("t", "<C-]>", "<Plug>(AgentBufferSendEsc)", { remap = true })    
 
 With several Agent profiles, a two-level "action + agent" scheme is the least effort:
 `<leader>a` + action + agent. Actions `v`/`s`/`t`/`f` = vertical split / horizontal split / new tab / current
-file; agents `p`/`c`/`o`/`x`/`g` = pi / claude / opencode / codex / copilot. Every combo completes to 3 keys with no bare
+file; agents `p`/`c`/`o`/`x`/`g`/`a` = pi / claude / opencode / codex / copilot / agy. Every combo completes to 3 keys with no bare
 2-key prefix, so there is no multi-key timeout delay.
 
 ```lua
@@ -399,6 +401,7 @@ local agents = {
   o = { profile = "opencode", name = "opencode" },
   x = { profile = "codex",    name = "codex" },
   g = { profile = "copilot",  name = "copilot" },
+  a = { profile = "agy",      name = "agy" },
 }
 local actions = {
   v = { desc = "vertical split", open = function(prof) vim.cmd("vertical AgentBuffer " .. prof) end },

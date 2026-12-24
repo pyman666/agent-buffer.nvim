@@ -26,8 +26,8 @@ Agent 之间还能通过 Neovim 互发消息、群发、读输出、发按键、
 
 - **任意 CLI Agent 即普通终端 Buffer** — Buffer、Window、Tab 100% 归 Neovim（`:ls`、`:split`、`:tab`、
   `:bdelete!`），不做聊天界面，也不做 Agent 管理器
-- **内置 5 个常用 profile，开箱即用** — `pi`、`claude`、`opencode`、`codex`、`copilot`；命令按 OS 自动
-  适配（Windows 用 `.cmd`），支持自定义 profile 与 `env` / `cwd`，会话恢复用 CLI 自己的参数
+- **内置 6 个常用 profile，开箱即用** — `pi`、`claude`、`opencode`、`codex`、`copilot`、`agy`；命令按 OS 自动
+  适配（Windows 用 `.cmd`/`.exe`），支持自定义 profile 与 `env` / `cwd`，会话恢复用 CLI 自己的参数
 - **编辑器 → Agent 发送** — `:AgentBufferSend[!]`、发送当前行或 Visual 选区，`open_current_file()` 一键
   打开 Agent 并把当前文件路径作为上下文发给它
 - **Agent 生命周期** — `:AgentBuffer`、`:AgentBufferNew`、`:AgentBufferRestart`（先确认新命令可运行再停旧
@@ -106,8 +106,8 @@ Agent 之间还能通过 Neovim 互发消息、群发、读输出、发按键、
 }
 ```
 
-**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`、`copilot`（GitHub Copilot CLI）。
-命令按 OS 自动适配（Windows 用 `.cmd` 变体避 E903，macOS/Linux 用原命令名）。
+**内置常用 Agent profile，开箱即用**（无需手写）：`pi`、`claude`、`opencode`、`codex`、`copilot`（GitHub Copilot CLI）、`agy`（Google Antigravity CLI）。
+命令按 OS 自动适配（Windows 用 `.cmd`/`.exe` 变体避 E903，macOS/Linux 用原命令名）。
 默认 profile 不填时自动挑 `claude`（否则取第一个）。
 
 想覆盖或追加 profile、加会话恢复，传 `profiles`（与内置**深度合并**，同名覆盖、新增追加）：
@@ -115,7 +115,7 @@ Agent 之间还能通过 Neovim 互发消息、群发、读输出、发按键、
 ```lua
 require("agent-buffer").setup({
   profiles = {
-    -- 覆盖内置 claude，加会话恢复（-c 恢复最近一次 session，Agent 自身参数，插件不解释）
+    -- 覆盖内置 claude，加会话恢复（-c 恢复最近一次 session，agy 也用 -c；Agent 自身参数，插件不解释）
     claude = { cmd = { "claude", "-c" } },       -- codex 用 { "codex", "resume", "--last" }，copilot 用 { "copilot", "--continue" }
     myagent = { cmd = { "my-agent-cli" } },  -- 追加自定义 Agent
   },
@@ -144,7 +144,7 @@ require("agent-buffer").setup({
 ## 快速开始
 
 ```lua
--- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex/copilot，开箱即用）
+-- 1) 安装 + 一行配置即可（内置 pi/claude/opencode/codex/copilot/agy，开箱即用）
 require("agent-buffer").setup({ default_profile = "claude" })
 ```
 
@@ -183,6 +183,7 @@ Agent 就是普通 Terminal Buffer：`<C-\><C-n>` 返回 Normal，`:hide`/`:spli
 | `claude` | 屏幕底部附近出现 `Esc to close` / `Esc to clear` |
 | `pi` | `/resume` 的搜索行，或底部附近出现 `escape/ctrl+c to cancel` |
 | `codex` | 底部附近出现 `esc clear search/close` / `esc back` |
+| `agy` | 底部附近出现 `Keyboard:` / `Clear Search/Exit` / `esc to cancel` / `esc to dismiss` / `esc dismiss` / `esc to close` |
 
 自定义 profile 可任选以下判据开启：
 
@@ -359,7 +360,7 @@ vim.keymap.set("t", "<C-]>", "<Plug>(AgentBufferSendEsc)", { remap = true })    
 ### 多 Agent 绑定示例
 
 内置了多个 Agent profile 时，用「动作 + agent」的两级键位最省心：`<leader>a` + 动作 + agent。
-动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x`/`g` = pi / claude / opencode / codex / copilot。
+动作 `v`/`s`/`t`/`f` = 垂直分屏 / 水平分屏 / 新 tab / 带当前文件；agent `p`/`c`/`o`/`x`/`g`/`a` = pi / claude / opencode / codex / copilot / agy。
 每个组合都补全到 3 键，没有裸 2 键前缀，不会有多键 timeout 延迟。
 
 ```lua
@@ -369,6 +370,7 @@ local agents = {
   o = { profile = "opencode", name = "opencode" },
   x = { profile = "codex",    name = "codex" },
   g = { profile = "copilot",  name = "copilot" },
+  a = { profile = "agy",      name = "agy" },
 }
 local actions = {
   v = { desc = "vertical split", open = function(prof) vim.cmd("vertical AgentBuffer " .. prof) end },

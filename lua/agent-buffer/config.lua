@@ -23,6 +23,27 @@ local function builtin_profiles()
     opencode = { cmd = { exe("opencode") }, input_marker = "┃", scroll_send = "opencode_line" },
     codex    = { cmd = { exe("codex") }, dialog_hint = { "esc clear search/close", "esc back" } },
     copilot  = { cmd = { exe("copilot") }, input_marker = "┃" },
+    -- Antigravity CLI（agy 是独立二进制，Windows 上也是 agy.exe，由 resolve_cmd 自动补 .exe）。
+    -- 弹窗底栏分两套：组件自拼的 "Keyboard: ... esc Clear Search/Exit"（esc 与动作词分开渲染）
+    -- 以及带提示的 "esc to cancel" / "esc dismiss" 等。
+    agy      = {
+      cmd = { "agy" },
+      dialog_hint = {
+        "keyboard:",
+        "clear search/exit",
+        "clear search/back",
+        "esc to cancel",
+        "esc cancel",
+        "esc to dismiss",
+        "esc dismiss",
+        "esc to close",
+        "esc to discard",
+        "esc to exit",
+        "esc to clear",
+        "esc to go back",
+        "esc to step back",
+      },
+    },
   }
 end
 
