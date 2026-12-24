@@ -458,8 +458,13 @@ local unmatched = run_cli({ "wait", "#" .. a, "--match", "NEVER_APPEARS_XYZ", "-
 ok(unmatched.code ~= 0 and unmatched.output:find("timed out") and not unmatched.output:find("quiet"),
   "cli wait --match keeps waiting instead of settling on quiet")
 
--- headless 下终端行内容为空，用能匹配空串的 pattern 验证 --regex 的成功路径
-local regex_hit = run_cli({ "wait", "#" .. a, "--regex", "^$", "--timeout", "2000" })
+-- Windows ConPTY 下终端行内容为空、Linux PTY 下非空，用受控 Buffer 验证 --regex 的 Lua pattern 匹配
+local regex_buf = vim.api.nvim_create_buf(false, true)
+vim.api.nvim_buf_set_lines(regex_buf, 0, -1, false, { "working...", "done 42" })
+state.set(regex_buf, { profile = "fake", status = "running", job_id = 1 })
+local regex_hit = run_cli({ "wait", "#" .. regex_buf, "--regex", "done %d+", "--timeout", "2000" })
+state.del(regex_buf)
+vim.api.nvim_buf_delete(regex_buf, { force = true })
 ok(regex_hit.code == 0 and regex_hit.output:find("matched"), "cli wait --regex reports a match")
 
 local cast_out = run_cli({ "tell", "--all", "hello", "everyone" })
