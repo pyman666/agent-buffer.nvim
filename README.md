@@ -23,6 +23,10 @@ Not tied to any specific Agent, no chat UI, no Agent manager. Buffers, windows, 
 Neovim's native mechanisms. Agents can also reach each other through Neovim — message, broadcast, read
 output, send a key, wait, or spawn one another — with no extra process and no MCP.
 
+> **Want the full AI-native Neovim experience out of the box?**
+> If you enjoy crafting your own Neovim config, `agent-buffer.nvim` is all you need — a pure, zero-dependency Agent runtime.
+> If you love the `agent-buffer.nvim` philosophy and want a complete, lightweight AI-native Neovim distribution (multi-agent workflows, side-by-side Diff Review, Test/Debug handoff, and AI self-configuration), check out **[aVim](https://github.com/avim-dev/aVim)** — born directly out of `agent-buffer.nvim`.
+
 ## Features
 
 - **Any CLI Agent as a plain terminal buffer** — buffers, windows and tabs stay 100% Neovim (`:ls`, `:split`,

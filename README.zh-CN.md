@@ -22,6 +22,10 @@
 不绑定任何具体 Agent，不做聊天界面或 Agent 管理器。Buffer、Window、Tab 交给 Neovim 原生机制。
 Agent 之间还能通过 Neovim 互发消息、群发、读输出、发按键、等它，甚至互相启动——不需要额外进程，也不需要 MCP。
 
+> **想一步到位体验完整的 AI-Native Neovim？**
+> 如果你喜欢自己亲手搭建 Neovim 配置，单装 `agent-buffer.nvim` 就够了——零依赖、纯粹稳定的 Agent Runtime。
+> 如果你喜欢 `agent-buffer.nvim` 的理念，又想开箱体验一整套轻量、克制的 AI-Native 开发环境（多 Agent 工作流、左右分栏 Diff Review、测试/调试闭环与 AI 自配置），欢迎直接体验脱胎于 `agent-buffer.nvim` 的发行版 **[aVim](https://github.com/avim-dev/aVim)**。
+
 ## 功能
 
 - **任意 CLI Agent 即普通终端 Buffer** — Buffer、Window、Tab 100% 归 Neovim（`:ls`、`:split`、`:tab`、
